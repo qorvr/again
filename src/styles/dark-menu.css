@@ -1,30 +1,3 @@
-:root {
-  --font-ui: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "Ubuntu", "Cantarell", sans-serif;
-  --font-mono: "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", monospace;
-
-  /* Exact neutral tokens matching the provided Harsh Singh inline-dropdown snippet */
-  --bg-card: #262626;           /* neutral-800 */
-  --bg-input: #1c1c1c;
-  --bg-hover: rgba(250, 250, 250, 0.1);   /* neutral-50/10 */
-  --bg-active: rgba(250, 250, 250, 0.15); /* neutral-50/15 */
-  --bg-chip: #525252;           /* neutral-600 */
-  --bg-chip-hover: #737373;     /* neutral-500 */
-
-  --border-card: #404040;       /* neutral-700 */
-  --border-divider: #525252;    /* neutral-600 */
-  --border-subtle: #383838;
-
-  --text-main: #fafafa;         /* neutral-50 */
-  --text-muted: #a3a3a3;        /* neutral-400 */
-  --text-faint: #737373;        /* neutral-500 */
-
-  --red-text: #f87171;          /* red-400 */
-  --red-hover: rgba(239, 68, 68, 0.2);    /* red-500/20 */
-  --red-fill: rgba(239, 68, 68, 0.28);    /* red-500/25+ */
-  --ok-text: #4ade80;
-  --warn-text: #fbbf24;
-}
-
 * {
   box-sizing: border-box;
   margin: 0;
@@ -38,803 +11,193 @@ body,
   height: 100%;
   overflow: hidden;
   background: transparent;
-  font-family: var(--font-ui);
-  font-size: 12px;
-  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", "Ubuntu", sans-serif;
   -webkit-font-smoothing: antialiased;
+  color: #f2f2f7;
   user-select: none;
 }
 
-input,
-button {
-  font-family: inherit;
-  font-size: inherit;
-  color: inherit;
-}
-
-input {
-  user-select: text;
-}
-
-/* Main rounded-lg inline-dropdown shell */
-.dropdown-shell {
+.notif-stage {
   width: 100%;
   height: 100%;
+  padding: 4px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 10px;
-  border: 1px solid var(--border-card);
-  background: var(--bg-card);
-  overflow: hidden;
-  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
+  background: transparent;
 }
 
-/* Subtle integrated draggable header */
-.dd-header {
-  height: 28px;
-  flex-shrink: 0;
+/* Pure clean borderless dark rounded card */
+.notif-card {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 15px;
+  background: #1c1c1e;
+  overflow: hidden;
+  border: none;
+}
+
+.notif-header {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 4px 0 8px;
+  gap: 8px;
+  padding: 10px 10px 10px 12px;
+  background: #1c1c1e;
+  border-bottom: none;
+  flex-shrink: 0;
+  overflow: visible;
   cursor: move;
 }
 
-.dd-header-left {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
+/* Brighter dividing strip separating search header and task list */
+.notif-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: #424249;
+  pointer-events: none;
 }
 
-.dd-brand {
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--text-main);
-}
-
-.dd-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  transition: background 180ms ease;
-}
-
-.dd-dot.on {
-  background: var(--ok-text);
-}
-
-.dd-dot.paused {
-  background: var(--warn-text);
-}
-
-.dd-header-btns {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.dd-icon-btn {
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 4px;
+.notif-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 0;
   background: transparent;
-  color: var(--text-muted);
+  border: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.dd-icon-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-main);
-}
-
-.dd-icon-btn.is-active {
-  background: var(--bg-active);
-  color: var(--text-main);
-}
-
-/* Search pill + shortcut inline controls */
-.dd-top-controls {
   flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0 2px 2px;
+  overflow: visible;
 }
 
-.dd-search-pill {
-  height: 28px;
+.pixel-mascot-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 6px 0 8px;
-  border-radius: 6px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  transition: border-color 140ms ease;
+  justify-content: center;
+  line-height: 0;
+  pointer-events: auto;
+  cursor: move;
 }
 
-.dd-search-pill:focus-within {
-  border-color: var(--border-divider);
-}
-
-.dd-search-icon {
-  color: var(--text-faint);
-  display: flex;
-  flex-shrink: 0;
-}
-
-.dd-search-pill input {
+/* Seamless inline search bar — no pill, no border */
+.notif-search-input {
   flex: 1;
   min-width: 0;
   border: none;
   outline: none;
   background: transparent;
-  font-size: 12px;
-  color: var(--text-main);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #f5f5f7;
+  user-select: text;
+  padding: 4px 0;
 }
 
-.dd-search-pill input::placeholder {
-  color: var(--text-faint);
+.notif-search-input::placeholder {
+  color: #8e8e93;
+  font-weight: 400;
 }
 
-/* Matches snippet's bg-neutral-600 text-neutral-100 rounded p-[3px] mini buttons */
-.dd-mini-confirm {
-  border: none;
-  border-radius: 4px;
-  background: var(--bg-chip);
-  color: #f5f5f5;
-  padding: 3px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 120ms ease;
-}
-
-.dd-mini-confirm:hover {
-  background: var(--bg-chip-hover);
-}
-
-.dd-divider {
-  width: 100%;
-  height: 1px;
-  flex-shrink: 0;
-  border: none;
-  background: var(--border-divider);
-  margin: 1px 0;
-}
-
-/* Scrollable history / live / prefs area */
-.dd-scroll {
+/* Clean flat list with subtle dimmer hairline divider below each task */
+.log-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 1px 0;
+  gap: 0;
+  padding: 0;
+  background: #1c1c1e;
 }
 
-.dd-scroll::-webkit-scrollbar {
+.log-list::-webkit-scrollbar {
   width: 5px;
 }
 
-.dd-scroll::-webkit-scrollbar-track {
+.log-list::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.dd-scroll::-webkit-scrollbar-thumb {
-  background: var(--border-card);
+.log-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 999px;
 }
 
-.dd-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--border-divider);
-}
-
-/* Signature inline-dropdown menu row */
-.dd-row {
-  position: relative;
-  width: 100%;
-  min-height: 28px;
+.log-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-main);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
+  gap: 10px;
+  padding: 8px 14px;
+  min-height: 36px;
+  border-radius: 0;
+  background: #1c1c1e;
+  border-bottom: 1px solid #28282c;
   flex-shrink: 0;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 110ms ease;
 }
 
-.dd-row:hover:not(:disabled),
-.dd-row.is-selected {
-  background: var(--bg-hover);
+.log-row.is-zebra,
+.log-row.is-selected {
+  background: #1c1c1e;
 }
 
-.dd-row:active:not(:disabled) {
-  background: var(--bg-active);
+.log-row:hover {
+  background: rgba(255, 255, 255, 0.035);
 }
 
-.dd-row:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.dd-row-anim {
-  position: relative;
-  height: 28px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 8px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-main);
-  font-size: 12px;
-  cursor: pointer;
-  overflow: hidden;
-  flex-shrink: 0;
-  transition: background 120ms ease;
-}
-
-.dd-row-anim:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-
-.dd-row-anim:active:not(:disabled) {
-  background: var(--bg-active);
-}
-
-.dd-row-anim:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.dd-row-anim-label {
-  position: absolute;
-  left: 0;
-  margin-left: 8px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: calc(100% - 42px);
-}
-
-/* Inline editable row (mirrors snippet's Edit Name transition) */
-.dd-edit-wrap {
-  position: relative;
-  height: 28px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-  border-radius: 4px;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.dd-edit-wrap:hover .dd-edit-bg,
-.dd-edit-wrap.is-active .dd-edit-bg {
-  opacity: 1;
-}
-
-.dd-edit-bg {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  background: var(--bg-hover);
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.dd-edit-inner {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 8px;
-}
-
-.dd-edit-input {
+.log-app-name {
   flex: 1;
   min-width: 0;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: var(--text-main);
-  font-size: 12px;
-  margin-right: 6px;
-}
-
-.dd-edit-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.dd-shortcut-val {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--text-muted);
-  margin-right: 6px;
-}
-
-.dd-shortcut-val.is-recording {
-  color: var(--warn-text);
-}
-
-.dd-shortcut-val.has-err {
-  color: var(--red-text);
-}
-
-/* History row */
-.dd-history-row {
-  position: relative;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-main);
-  text-align: left;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 120ms ease;
-}
-
-.dd-history-row:hover,
-.dd-history-row.is-selected {
-  background: var(--bg-hover);
-}
-
-.dd-history-row:active {
-  background: var(--bg-active);
-}
-
-.dd-history-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.dd-history-top {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.dd-app-name {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--text-main);
+  color: #f2f2f7;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.dd-count-tag {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.08);
-  padding: 0 4px;
-  border-radius: 3px;
-  flex-shrink: 0;
-}
-
-.dd-app-sub {
-  font-size: 11px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dd-history-right {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.dd-time {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-faint);
-  margin-right: 3px;
-}
-
-.dd-row-micro {
-  width: 22px;
-  height: 22px;
+/* Plain minimal text Open action — no pill or border */
+.log-open-btn {
   border: none;
-  border-radius: 4px;
+  border-radius: 0;
   background: transparent;
-  color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
-}
-
-.dd-history-row:hover .dd-row-micro,
-.dd-history-row.is-selected .dd-row-micro,
-.dd-row-micro.is-always {
-  opacity: 1;
-}
-
-.dd-row-micro:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--text-main);
-}
-
-.dd-row-micro.is-danger:hover {
-  background: var(--red-hover);
-  color: var(--red-text);
-}
-
-.dd-badge {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-muted);
-  margin-right: 5px;
-}
-
-.dd-row-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: #e5e5e5;
-}
-
-/* Signature hold-to-confirm destructive row (from Harsh Singh snippet) */
-.dd-hold-danger {
-  position: relative;
-  height: 28px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 8px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--red-text);
-  font-size: 12px;
-  cursor: pointer;
-  overflow: hidden;
-  user-select: none;
-  flex-shrink: 0;
-  transition: background 120ms ease;
-}
-
-.dd-hold-danger:hover:not(:disabled) {
-  background: var(--red-hover);
-}
-
-.dd-hold-danger:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.dd-hold-label {
-  position: absolute;
-  left: 0;
-  margin-left: 8px;
-  z-index: 2;
-  pointer-events: none;
-}
-
-.dd-hold-icon {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  pointer-events: none;
-}
-
-.dd-hold-bg {
-  position: absolute;
-  inset: 0;
-  background: transparent;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.dd-hold-danger:hover:not(:disabled) .dd-hold-bg {
-  background: rgba(239, 68, 68, 0.14);
-}
-
-.dd-hold-fill {
-  height: 100%;
-  background: var(--red-fill);
-}
-
-/* Toast bar */
-.dd-toast {
-  flex-shrink: 0;
-  margin: 0 2px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dd-toast.is-ok {
-  color: var(--ok-text);
-}
-
-.dd-toast.is-err {
-  color: var(--red-text);
-}
-
-/* Subview header (Live / Prefs) */
-.dd-sub-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px 2px;
-  flex-shrink: 0;
-}
-
-.dd-back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 12px;
-  padding: 4px 7px;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.dd-back-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-main);
-}
-
-.dd-backend-tag {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-faint);
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  margin-right: 4px;
-}
-
-/* Empty state */
-.dd-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 28px 18px;
-  gap: 6px;
-}
-
-.dd-empty-icon {
-  color: var(--text-faint);
-  margin-bottom: 2px;
-}
-
-.dd-empty-title {
+  color: #a1a1a8;
+  font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--text-main);
-}
-
-.dd-empty-desc {
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--text-muted);
-  max-width: 220px;
-}
-
-/* Prefs inside dark card */
-.dd-prefs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 2px 6px 6px;
-}
-
-.dd-pref-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.dd-pref-title {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 0 2px;
-}
-
-.dd-preset-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-}
-
-.dd-chip-btn {
-  height: 26px;
-  border-radius: 4px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-input);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  padding: 2px 2px;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.dd-chip-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-main);
-}
-
-.dd-chip-btn.is-active {
-  background: var(--bg-active);
-  border-color: var(--border-divider);
-  color: var(--text-main);
-}
-
-.dd-pref-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 4px;
-  border-radius: 4px;
-  font-size: 12px;
-  color: var(--text-main);
-  cursor: pointer;
-  transition: background 120ms ease;
-}
-
-.dd-pref-toggle:hover {
-  background: var(--bg-hover);
-}
-
-.dd-pref-toggle input[type="checkbox"] {
-  accent-color: #fafafa;
-  width: 13px;
-  height: 13px;
-  cursor: pointer;
-}
-
-.dd-range-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 4px;
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-
-.dd-range-row input[type="range"] {
-  flex: 1;
-  accent-color: #fafafa;
-}
-
-.dd-range-val {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--text-main);
-  min-width: 24px;
-  text-align: right;
-}
-
-.dd-ignore-form {
-  display: flex;
-  gap: 4px;
-}
-
-.dd-text-input {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: 4px;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-input);
-  font-size: 11.5px;
-  color: var(--text-main);
-  outline: none;
-}
-
-.dd-text-input:focus {
-  border-color: var(--border-divider);
-}
-
-.dd-ignore-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.dd-ignore-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.dd-ignore-tag button {
-  border: none;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  line-height: 1;
-}
-
-.dd-ignore-tag button:hover {
-  color: var(--red-text);
-}
-
-.dd-err-text {
-  font-size: 10.5px;
-  color: var(--red-text);
-  padding: 2px 4px;
-}
-
-.dd-footer {
+  white-space: nowrap;
   flex-shrink: 0;
+  transition: color 110ms ease, transform 80ms ease;
+}
+
+.log-open-btn:hover {
+  background: transparent;
+  color: #ffffff;
+}
+
+.log-open-btn:active {
+  transform: scale(0.95);
+}
+
+.log-empty {
+  flex: 1;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #8e8e93;
+  background: #1c1c1e;
 }

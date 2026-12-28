@@ -15,15 +15,15 @@
       {
         "label": "main",
         "title": "Again",
-        "width": 340,
-        "height": 540,
-        "minWidth": 290,
-        "minHeight": 360,
+        "width": 306,
+        "height": 356,
+        "minWidth": 260,
+        "minHeight": 260,
         "resizable": true,
         "decorations": false,
         "transparent": true,
-        "shadow": true,
-        "skipTaskbar": false,
+        "shadow": false,
+        "skipTaskbar": true,
         "alwaysOnTop": true,
         "center": true,
         "visible": true
@@ -46,7 +46,7 @@
     "shortDescription": "Reopen recently closed Linux desktop apps",
     "linux": {
       "deb": {
-        "depends": ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1"]
+        "depends": ["libwebkit2gtk-4.1-0"]
       }
     }
   }

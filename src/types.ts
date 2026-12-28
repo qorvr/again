@@ -6,6 +6,8 @@ export interface ClosedApp {
   desktop_id: string | null;
   command: string[];
   category: string;
+  icon_name?: string | null;
+  icon_data_url?: string | null;
   closed_at: number;
   pinned: boolean;
   reopen_count: number;

@@ -1,17 +1,18 @@
 mod desktop;
+mod gnome;
 mod storage;
 mod tracker;
 
 use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{
-    AppHandle, Emitter, Manager, State, WindowEvent,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use desktop::{DesktopIndex, relaunch_app};
@@ -19,7 +20,10 @@ use storage::{
     AppSettings, ClosedApp, load_history, load_settings, save_history, save_settings,
     sync_autostart,
 };
-use tracker::{ActiveWindow, DisplayBackend, poll_windows};
+use tracker::{
+    ActiveWindow, DisplayBackend, build_external_closed_window, is_ignored, poll_proc_apps,
+    poll_windows,
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AppSnapshot {
@@ -45,6 +49,7 @@ pub struct SettingsPatch {
 struct InnerState {
     history: Vec<ClosedApp>,
     active_map: HashMap<String, ActiveWindow>,
+    proc_map: HashMap<String, ActiveWindow>,
     settings: AppSettings,
     backend: DisplayBackend,
     desktop_index: DesktopIndex,
@@ -54,7 +59,17 @@ struct InnerState {
 
 impl InnerState {
     fn snapshot(&self) -> AppSnapshot {
-        let mut active_windows: Vec<ActiveWindow> = self.active_map.values().cloned().collect();
+        let mut combined: HashMap<String, ActiveWindow> = self.active_map.clone();
+        for (k, v) in &self.proc_map {
+            let already_listed = combined.values().any(|w| {
+                w.desktop_id.is_some() && w.desktop_id == v.desktop_id
+                    || w.app_name.eq_ignore_ascii_case(&v.app_name)
+            });
+            if !already_listed {
+                combined.insert(k.clone(), v.clone());
+            }
+        }
+        let mut active_windows: Vec<ActiveWindow> = combined.into_values().collect();
         active_windows.sort_by(|a, b| a.app_name.to_lowercase().cmp(&b.app_name.to_lowercase()));
         AppSnapshot {
             history: self.history.clone(),
@@ -84,6 +99,7 @@ fn toggle_popup(app: &AppHandle) {
     if visible {
         let _ = win.hide();
     } else {
+        let _ = win.set_skip_taskbar(true);
         let _ = win.center();
         let _ = win.show();
         let _ = win.unminimize();
@@ -92,18 +108,127 @@ fn toggle_popup(app: &AppHandle) {
     }
 }
 
-fn show_popup(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
-        let _ = app.emit("popup-shown", ());
+fn socket_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return PathBuf::from(dir).join("again.sock");
     }
+    let uid = std::env::var("UID").unwrap_or_else(|_| "0".to_string());
+    PathBuf::from(format!("/tmp/again-{uid}.sock"))
+}
+
+fn try_send_toggle() -> bool {
+    let path = socket_path();
+    if let Ok(mut stream) = UnixStream::connect(&path) {
+        let _ = stream.write_all(b"toggle\n");
+        let _ = stream.flush();
+        return true;
+    }
+    false
+}
+
+#[derive(Deserialize)]
+struct ClosedWindowEvent {
+    event: String,
+    #[serde(default)]
+    wm_class: String,
+    #[serde(default)]
+    app_id: String,
+    #[serde(default)]
+    title: String,
+    pid: Option<u32>,
+}
+
+fn record_closed_window(guard: &mut InnerState, win: ActiveWindow, now: u64) -> bool {
+    if win.command.is_empty() && win.desktop_id.is_none() {
+        return false;
+    }
+    if win.pid == Some(std::process::id()) || is_ignored(&win, &guard.settings.ignore_apps) {
+        return false;
+    }
+    let duplicate = guard.history.iter().take(6).any(|h| {
+        let same_app = (h.desktop_id.is_some() && h.desktop_id == win.desktop_id)
+            || (!h.wm_class.is_empty() && h.wm_class.eq_ignore_ascii_case(&win.wm_class))
+            || h.app_name.eq_ignore_ascii_case(&win.app_name);
+        same_app && now.saturating_sub(h.closed_at) <= 3
+    });
+    if duplicate {
+        return false;
+    }
+    guard.next_id = guard.next_id.saturating_add(1);
+    let icon_data_url = guard
+        .desktop_index
+        .resolve_icon_data_url(win.icon_name.as_deref(), &win.wm_class);
+    let entry = ClosedApp {
+        id: format!("{now}-{}", guard.next_id),
+        app_name: win.app_name,
+        window_title: win.window_title,
+        wm_class: win.wm_class,
+        desktop_id: win.desktop_id,
+        command: win.command,
+        category: win.category,
+        icon_name: win.icon_name,
+        icon_data_url,
+        closed_at: now,
+        pinned: false,
+        reopen_count: 0,
+    };
+    guard.history.insert(0, entry);
+    let max_history = guard.settings.max_history;
+    enforce_max_history(&mut guard.history, max_history);
+    true
+}
+
+fn spawn_ipc_listener(app: AppHandle, state: SharedState) {
+    let path = socket_path();
+    let _ = std::fs::remove_file(&path);
+    let Ok(listener) = UnixListener::bind(&path) else {
+        return;
+    };
+    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let mut buf = [0u8; 4096];
+            if let Ok(n) = stream.read(&mut buf) {
+                let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+                if msg == "toggle" {
+                    toggle_popup(&app);
+                } else if msg.starts_with('{')
+                    && let Ok(ev) = serde_json::from_str::<ClosedWindowEvent>(&msg)
+                    && ev.event == "closed"
+                    && let Ok(mut guard) = state.0.lock()
+                    && guard.settings.tracking_enabled
+                {
+                    let win = build_external_closed_window(
+                        ev.wm_class,
+                        ev.app_id,
+                        ev.title,
+                        ev.pid,
+                        &guard.desktop_index,
+                    );
+                    if record_closed_window(&mut guard, win, now_unix()) {
+                        let _ = save_history(&guard.history);
+                        let _ = app.emit("state-updated", guard.snapshot());
+                    }
+                }
+            }
+        }
+    });
 }
 
 fn register_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
+
+    // On GNOME (especially Wayland), custom keybindings work globally across all apps
+    // without double-firing against X11 XGrabKey.
+    if gnome::is_gnome_session() && gnome::sync_gnome_keybinding(shortcut).is_ok() {
+        return Ok(());
+    }
+
     let app_handle = app.clone();
     gs.on_shortcut(shortcut, move |_app, _shortcut, event| {
         if event.state() == ShortcutState::Pressed {
@@ -403,7 +528,7 @@ fn spawn_tracker(app: AppHandle, state: SharedState) {
         loop {
             std::thread::sleep(Duration::from_millis(750));
 
-            let (backend, tracking, ignore_apps, prev_map) = {
+            let (backend, tracking, ignore_apps, prev_map, prev_proc) = {
                 let Ok(guard) = state.0.lock() else {
                     continue;
                 };
@@ -415,61 +540,53 @@ fn spawn_tracker(app: AppHandle, state: SharedState) {
                     guard.settings.tracking_enabled,
                     guard.settings.ignore_apps.clone(),
                     guard.active_map.clone(),
+                    guard.proc_map.clone(),
                 )
             };
             if !tracking {
                 continue;
             }
 
-            let poll_res = {
+            let (win_res, proc_res) = {
                 let Ok(guard) = state.0.lock() else {
                     continue;
                 };
-                poll_windows(backend, &prev_map, &guard.desktop_index, &ignore_apps)
+                (
+                    poll_windows(backend, &prev_map, &guard.desktop_index, &ignore_apps),
+                    poll_proc_apps(&prev_proc, &guard.desktop_index, &ignore_apps),
+                )
             };
 
-            let Some((next_map, closed)) = poll_res else {
-                continue;
-            };
-
-            let mut changed = next_map.len() != prev_map.len()
-                || next_map.keys().any(|k| !prev_map.contains_key(k));
+            let (next_proc, closed_proc) = proc_res;
+            let mut changed = next_proc.len() != prev_proc.len()
+                || next_proc.keys().any(|k| !prev_proc.contains_key(k));
             let mut history_dirty = false;
 
             if let Ok(mut guard) = state.0.lock() {
-                guard.active_map = next_map;
                 let now = now_unix();
-                for win in closed {
-                    if win.command.is_empty() && win.desktop_id.is_none() {
-                        continue;
+                guard.proc_map = next_proc;
+                for win in closed_proc {
+                    if record_closed_window(&mut guard, win, now) {
+                        changed = true;
+                        history_dirty = true;
                     }
-                    let duplicate = guard.history.iter().take(5).any(|h| {
-                        h.wm_class == win.wm_class
-                            && h.window_title == win.window_title
-                            && now.saturating_sub(h.closed_at) <= 2
-                    });
-                    if duplicate {
-                        continue;
-                    }
-                    guard.next_id = guard.next_id.saturating_add(1);
-                    let entry = ClosedApp {
-                        id: format!("{now}-{}", guard.next_id),
-                        app_name: win.app_name,
-                        window_title: win.window_title,
-                        wm_class: win.wm_class,
-                        desktop_id: win.desktop_id,
-                        command: win.command,
-                        category: win.category,
-                        closed_at: now,
-                        pinned: false,
-                        reopen_count: 0,
-                    };
-                    guard.history.insert(0, entry);
-                    let max_history = guard.settings.max_history;
-                    enforce_max_history(&mut guard.history, max_history);
-                    changed = true;
-                    history_dirty = true;
                 }
+
+                if let Some((next_map, closed_wins)) = win_res {
+                    if next_map.len() != prev_map.len()
+                        || next_map.keys().any(|k| !prev_map.contains_key(k))
+                    {
+                        changed = true;
+                    }
+                    guard.active_map = next_map;
+                    for win in closed_wins {
+                        if record_closed_window(&mut guard, win, now) {
+                            changed = true;
+                            history_dirty = true;
+                        }
+                    }
+                }
+
                 if history_dirty {
                     let _ = save_history(&guard.history);
                 }
@@ -481,75 +598,27 @@ fn spawn_tracker(app: AppHandle, state: SharedState) {
     });
 }
 
-fn setup_tray(app: &AppHandle, state: SharedState) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, "open", "Open Again", true, None::<&str>)?;
-    let reopen_item = MenuItem::with_id(app, "reopen", "Reopen Last Closed", true, None::<&str>)?;
-    let toggle_item =
-        MenuItem::with_id(app, "toggle_track", "Pause / Resume Tracking", true, None::<&str>)?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Quit Again", true, None::<&str>)?;
-
-    let menu = Menu::with_items(app, &[&open_item, &reopen_item, &toggle_item, &sep, &quit_item])?;
-
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
-
-    TrayIconBuilder::with_id("again-tray")
-        .icon(icon)
-        .tooltip("Again — Recently Closed Apps")
-        .menu(&menu)
-        .on_menu_event(move |app, event| match event.id.as_ref() {
-            "open" => show_popup(app),
-            "reopen" => {
-                let target = {
-                    state.0.lock().ok().and_then(|g| {
-                        g.history
-                            .first()
-                            .map(|h| (h.id.clone(), h.desktop_id.clone(), h.command.clone()))
-                    })
-                };
-                if let Some((id, did, cmd)) = target
-                    && relaunch_app(did.as_deref(), &cmd).is_ok()
-                    && let Ok(mut g) = state.0.lock()
-                {
-                    if let Some(item) = g.history.iter_mut().find(|h| h.id == id) {
-                        item.reopen_count = item.reopen_count.saturating_add(1);
-                    }
-                    let _ = save_history(&g.history);
-                    let _ = app.emit("state-updated", g.snapshot());
-                }
-            }
-            "toggle_track" => {
-                if let Ok(mut g) = state.0.lock() {
-                    g.settings.tracking_enabled = !g.settings.tracking_enabled;
-                    let _ = save_settings(&g.settings);
-                    let _ = app.emit("state-updated", g.snapshot());
-                }
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                toggle_popup(tray.app_handle());
-            }
-        })
-        .build(app)?;
-    Ok(())
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let settings = load_settings();
-    let history = load_history();
+    let mut history = load_history();
     let backend = DisplayBackend::detect();
-    let desktop_index = DesktopIndex::load();
+    let mut desktop_index = DesktopIndex::load();
 
-    // Perform an initial baseline scan so already-open apps are tracked immediately
+    // Hydrate real PC icons for any persisted history entries missing icon_data_url
+    for item in &mut history {
+        if item.icon_data_url.is_none() {
+            let icon_hint = item.icon_name.clone().or_else(|| {
+                desktop_index
+                    .lookup(&item.wm_class, item.desktop_id.as_deref())
+                    .and_then(|e| e.icon_name.clone())
+            });
+            item.icon_data_url =
+                desktop_index.resolve_icon_data_url(icon_hint.as_deref(), &item.wm_class);
+        }
+    }
+
+    // Perform initial baseline scans so ALL currently open apps (Wayland + X11) are tracked immediately
     let active_map = poll_windows(
         backend,
         &HashMap::new(),
@@ -558,11 +627,18 @@ pub fn run() {
     )
     .map(|(m, _)| m)
     .unwrap_or_default();
+    let (proc_map, _) = poll_proc_apps(&HashMap::new(), &desktop_index, &settings.ignore_apps);
 
     let start_hidden = std::env::args().any(|a| a == "--hidden");
+    let want_toggle = std::env::args().any(|a| a == "--toggle");
+    if want_toggle && try_send_toggle() {
+        return;
+    }
+
     let shared = SharedState(Arc::new(Mutex::new(InnerState {
         history,
         active_map,
+        proc_map,
         settings: settings.clone(),
         backend,
         desktop_index,
@@ -579,7 +655,7 @@ pub fn run() {
             let handle = app.handle().clone();
 
             if let Some(win) = app.get_webview_window("main") {
-                let _ = win.set_skip_taskbar(false);
+                let _ = win.set_skip_taskbar(true);
                 let _ = win.set_always_on_top(settings.always_on_top);
                 if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")) {
                     let _ = win.set_icon(icon);
@@ -598,9 +674,7 @@ pub fn run() {
                 guard.shortcut_error = Some(err);
             }
 
-            if let Err(err) = setup_tray(&handle, setup_state.clone()) {
-                eprintln!("Again tray setup failed: {err}");
-            }
+            spawn_ipc_listener(handle.clone(), setup_state.clone());
             spawn_tracker(handle, setup_state);
             Ok(())
         })

@@ -10,6 +10,7 @@ interface ToolbarProps {
   searchRef: RefObject<HTMLInputElement | null>;
   shortcut: string;
   recordingShortcut: boolean;
+  heldMods: string;
   onToggleRecordShortcut: () => void;
   shortcutError: string | null;
 }
@@ -21,6 +22,7 @@ export function Toolbar({
   searchRef,
   shortcut,
   recordingShortcut,
+  heldMods,
   onToggleRecordShortcut,
   shortcutError,
 }: ToolbarProps) {
@@ -75,7 +77,9 @@ export function Toolbar({
               transition={{ duration: 0.15 }}
               className="dd-edit-inner"
             >
-              <span className="dd-shortcut-val is-recording">Press new shortcut…</span>
+              <span className="dd-shortcut-val is-recording">
+                {heldMods ? `${heldMods}+…` : "Press new shortcut…"}
+              </span>
               <div className="dd-edit-actions">
                 <button
                   type="button"

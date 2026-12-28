@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -16,6 +17,7 @@ pub struct ActiveWindow {
     pub desktop_id: Option<String>,
     pub command: Vec<String>,
     pub category: String,
+    pub icon_name: Option<String>,
     pub pid: Option<u32>,
 }
 
@@ -64,6 +66,191 @@ fn has_bin(name: &str) -> bool {
     std::env::split_paths(&path).any(|dir| dir.join(name).is_file())
 }
 
+fn current_uid() -> u32 {
+    unsafe extern "C" {
+        fn getuid() -> u32;
+    }
+    unsafe { getuid() }
+}
+
+const HELPER_SUBSTRINGS: &[&str] = &[
+    "--type=",
+    "--utility-sub-type=",
+    "--crashpad",
+    "--zygote",
+    "crashpad_handler",
+    "electron-crash",
+    "ptyxis-agent",
+    "evolution-alarm-notify",
+    "update-notifier",
+    "diskutilitynotify",
+    "discord-rpc",
+    "searchprovider",
+    "calendarserver",
+    "gnome-shell",
+    "xdg-desktop-portal",
+    "ibus-",
+    "gsd-",
+    "at-spi",
+];
+
+const IGNORED_EXES: &[&str] = &[
+    "again",
+    "bash",
+    "sh",
+    "zsh",
+    "fish",
+    "dash",
+    "python",
+    "python3",
+    "node",
+    "deno",
+    "bun",
+    "dbus-daemon",
+    "dbus-broker",
+    "pipewire",
+    "wireplumber",
+    "pulseaudio",
+    "gvfsd",
+    "dconf-service",
+    "gjs",
+    "gjs-console",
+    "gnome-keyring-daemon",
+    "gnome-session-binary",
+    "xwayland",
+    "mutter",
+    "snapd-desktop-integration",
+    "xdg-document-portal",
+    "xdg-permission-store",
+    "playerctl",
+    "notify-send",
+    "gsettings",
+];
+
+/// Universal `/proc` watcher: tracks every running user GUI application that matches
+/// an installed `.desktop` entry (deb, Snap, Flatpak, or local). Works instantly on
+/// Wayland AND X11 without requiring logout, reboot, or compositor-specific APIs.
+pub fn poll_proc_apps(
+    prev: &HashMap<String, ActiveWindow>,
+    index: &DesktopIndex,
+    ignore_apps: &[String],
+) -> (HashMap<String, ActiveWindow>, Vec<ActiveWindow>) {
+    let my_uid = current_uid();
+    let own_pid = std::process::id();
+    let mut current: HashMap<String, ActiveWindow> = HashMap::new();
+
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return (prev.clone(), Vec::new());
+    };
+
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_str) = name.to_str() else {
+            continue;
+        };
+        if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        if pid == own_pid {
+            continue;
+        }
+
+        let proc_path = entry.path();
+        let Ok(meta) = fs::metadata(&proc_path) else {
+            continue;
+        };
+        if meta.uid() != my_uid {
+            continue;
+        }
+
+        let Some(args) = read_proc_command(pid) else {
+            continue;
+        };
+        let joined = args.join(" ").to_lowercase();
+        if HELPER_SUBSTRINGS.iter().any(|s| joined.contains(s)) {
+            continue;
+        }
+
+        let argv0_base = Path::new(&args[0])
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(str::to_lowercase)
+            .unwrap_or_default();
+        let exe_base = read_proc_exe_name(pid).map(|s| s.to_lowercase());
+
+        if IGNORED_EXES.contains(&argv0_base.as_str()) {
+            continue;
+        }
+        if let Some(ref e) = exe_base
+            && IGNORED_EXES.contains(&e.as_str())
+        {
+            continue;
+        }
+
+        // Try matching against DesktopIndex using exe name, argv0 basename, or snap/flatpak hint
+        let snap_key = extract_snap_or_flatpak_key(&args);
+        let matched = index
+            .lookup(
+                snap_key.as_deref().unwrap_or(""),
+                exe_base.as_deref(),
+            )
+            .or_else(|| index.lookup(&argv0_base, None));
+
+        let Some(desktop) = matched else {
+            continue;
+        };
+
+        let key = format!("proc:{}", desktop.desktop_id.to_lowercase());
+        if current.contains_key(&key) {
+            continue;
+        }
+
+        let win = ActiveWindow {
+            wid: key.clone(),
+            app_name: desktop.name.clone(),
+            window_title: desktop.name.clone(),
+            wm_class: desktop.desktop_id.clone(),
+            desktop_id: Some(desktop.desktop_id.clone()),
+            command: desktop.exec_args.clone(),
+            category: desktop.category.clone(),
+            icon_name: desktop.icon_name.clone(),
+            pid: Some(pid),
+        };
+
+        if is_ignored(&win, ignore_apps) {
+            continue;
+        }
+        current.insert(key, win);
+    }
+
+    let closed: Vec<ActiveWindow> = prev
+        .iter()
+        .filter(|(k, _)| !current.contains_key(*k))
+        .map(|(_, w)| w.clone())
+        .collect();
+
+    (current, closed)
+}
+
+fn extract_snap_or_flatpak_key(args: &[String]) -> Option<String> {
+    let first = args.first()?;
+    if first.starts_with("/snap/") {
+        let mut parts = first.split('/');
+        // ["", "snap", "<snapname>", ...]
+        let snap_name = parts.nth(2)?;
+        if !snap_name.is_empty() {
+            return Some(snap_name.to_lowercase());
+        }
+    }
+    if first.contains("/flatpak/") {
+        return args.iter().skip(1).find(|a| a.contains('.')).cloned();
+    }
+    None
+}
+
 pub fn poll_windows(
     backend: DisplayBackend,
     prev: &HashMap<String, ActiveWindow>,
@@ -74,7 +261,9 @@ pub fn poll_windows(
         DisplayBackend::X11 => poll_x11(prev, index)?,
         DisplayBackend::Hyprland => poll_hyprland(index)?,
         DisplayBackend::Sway => poll_sway(index)?,
-        DisplayBackend::WaylandLimited | DisplayBackend::Unavailable => return Some((HashMap::new(), Vec::new())),
+        DisplayBackend::WaylandLimited | DisplayBackend::Unavailable => {
+            return Some((HashMap::new(), Vec::new()));
+        }
     };
 
     let own_pid = std::process::id();
@@ -97,7 +286,7 @@ pub fn poll_windows(
     Some((filtered, closed))
 }
 
-fn is_ignored(window: &ActiveWindow, ignore_apps: &[String]) -> bool {
+pub fn is_ignored(window: &ActiveWindow, ignore_apps: &[String]) -> bool {
     let cls = window.wm_class.to_lowercase();
     let name = window.app_name.to_lowercase();
     let did = window.desktop_id.as_deref().unwrap_or("").to_lowercase();
@@ -105,6 +294,27 @@ fn is_ignored(window: &ActiveWindow, ignore_apps: &[String]) -> bool {
         let ig = raw.trim().to_lowercase();
         !ig.is_empty() && (cls == ig || name == ig || did == ig)
     })
+}
+
+pub fn build_external_closed_window(
+    wm_class: String,
+    app_id: String,
+    window_title: String,
+    pid: Option<u32>,
+    index: &DesktopIndex,
+) -> ActiveWindow {
+    let class_hint = if !app_id.trim().is_empty() {
+        app_id
+    } else {
+        wm_class
+    };
+    build_active_window(
+        format!("ext-{}", pid.unwrap_or(0)),
+        window_title,
+        class_hint,
+        pid,
+        index,
+    )
 }
 
 fn poll_x11(
@@ -170,7 +380,6 @@ fn inspect_x11_window(wid: &str, index: &DesktopIndex) -> Option<ActiveWindow> {
             pid = rest.trim().parse::<u32>().ok();
         } else if let Some(rest) = line.strip_prefix("WM_CLASS(STRING) = ") {
             let quoted = extract_quoted(rest);
-            // WM_CLASS has ["instance", "Class"] — prefer Class
             if let Some(cls) = quoted.last() {
                 wm_class = cls.clone();
             }
@@ -190,7 +399,6 @@ fn inspect_x11_window(wid: &str, index: &DesktopIndex) -> Option<ActiveWindow> {
         }
     }
 
-    // Skip non-normal desktop chrome windows
     for skip in ["DOCK", "DESKTOP", "SPLASH", "TOOLTIP", "NOTIFICATION", "MENU"] {
         if win_type.contains(skip) {
             return None;
@@ -215,12 +423,13 @@ fn build_active_window(
         .or_else(|| pid.and_then(read_proc_exe_name));
 
     let matched = index.lookup(&wm_class, exe_name.as_deref());
-    let (app_name, desktop_id, command, category) = if let Some(entry) = matched {
+    let (app_name, desktop_id, command, category, icon_name) = if let Some(entry) = matched {
         (
             entry.name.clone(),
             Some(entry.desktop_id.clone()),
             entry.exec_args.clone(),
             entry.category.clone(),
+            entry.icon_name.clone(),
         )
     } else {
         let fallback_name = if !wm_class.trim().is_empty() {
@@ -239,7 +448,7 @@ fn build_active_window(
         };
         let bin = cmd.first().map(String::as_str).unwrap_or("");
         let cat = classify_category("", &fallback_name, bin);
-        (fallback_name, None, cmd, cat)
+        (fallback_name, None, cmd, cat, None)
     };
 
     let clean_title = if window_title.trim().is_empty() {
@@ -256,6 +465,7 @@ fn build_active_window(
         desktop_id,
         command,
         category,
+        icon_name,
         pid,
     }
 }

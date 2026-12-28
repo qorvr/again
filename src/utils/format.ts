@@ -12,6 +12,17 @@ export function formatRelativeTime(unixSeconds: number, nowMs: number): string {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+export function formatHeldModifiers(e: KeyboardEvent): string {
+  const mods: string[] = [];
+  if (e.metaKey || e.getModifierState?.("Super") || e.getModifierState?.("Meta")) {
+    mods.push("Super");
+  }
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  return mods.join("+");
+}
+
 export function formatShortcutFromEvent(e: KeyboardEvent): string | null {
   const rawKey = e.key;
   if (["Control", "Shift", "Alt", "Meta", "Super", "OS"].includes(rawKey)) {
@@ -19,7 +30,9 @@ export function formatShortcutFromEvent(e: KeyboardEvent): string | null {
   }
 
   const mods: string[] = [];
-  if (e.metaKey) mods.push("Super");
+  if (e.metaKey || e.getModifierState?.("Super") || e.getModifierState?.("Meta")) {
+    mods.push("Super");
+  }
   if (e.ctrlKey) mods.push("Ctrl");
   if (e.altKey) mods.push("Alt");
   if (e.shiftKey) mods.push("Shift");
@@ -28,7 +41,7 @@ export function formatShortcutFromEvent(e: KeyboardEvent): string | null {
     return null;
   }
 
-  let key = normalizeKeyName(rawKey, e.code);
+  const key = normalizeKeyName(rawKey, e.code);
   if (!key) return null;
 
   return [...mods, key].join("+");

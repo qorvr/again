@@ -10,11 +10,13 @@ pub struct DesktopEntry {
     pub name: String,
     pub exec_args: Vec<String>,
     pub category: String,
+    pub icon_name: Option<String>,
 }
 
 #[derive(Debug, Default)]
 pub struct DesktopIndex {
     by_key: HashMap<String, DesktopEntry>,
+    icon_cache: HashMap<String, Option<String>>,
 }
 
 impl DesktopIndex {
@@ -23,6 +25,7 @@ impl DesktopIndex {
         let mut dirs: Vec<PathBuf> = vec![
             PathBuf::from("/usr/share/applications"),
             PathBuf::from("/usr/local/share/applications"),
+            PathBuf::from("/var/lib/snapd/desktop/applications"),
             PathBuf::from("/var/lib/flatpak/exports/share/applications"),
         ];
 
@@ -85,6 +88,128 @@ impl DesktopIndex {
         }
         None
     }
+
+    pub fn resolve_icon_data_url(&mut self, icon_name: Option<&str>, wm_class: &str) -> Option<String> {
+        let candidate = icon_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                let c = wm_class.trim();
+                if c.is_empty() { None } else { Some(c.to_string()) }
+            })?;
+
+        let cache_key = candidate.to_lowercase();
+        if let Some(cached) = self.icon_cache.get(&cache_key) {
+            return cached.clone();
+        }
+
+        let resolved = find_icon_file(&candidate)
+            .or_else(|| {
+                let lower = candidate.to_lowercase();
+                if lower != candidate {
+                    find_icon_file(&lower)
+                } else {
+                    None
+                }
+            })
+            .and_then(|path| load_icon_as_data_url(&path));
+
+        self.icon_cache.insert(cache_key, resolved.clone());
+        resolved
+    }
+}
+
+fn find_icon_file(icon: &str) -> Option<PathBuf> {
+    let direct = Path::new(icon);
+    if direct.is_absolute() && direct.is_file() {
+        return Some(direct.to_path_buf());
+    }
+
+    let mut search_roots: Vec<PathBuf> = vec![
+        PathBuf::from("/usr/share/icons"),
+        PathBuf::from("/usr/local/share/icons"),
+        PathBuf::from("/var/lib/snapd/desktop/icons"),
+        PathBuf::from("/var/lib/flatpak/exports/share/icons"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        let h = PathBuf::from(home);
+        search_roots.insert(0, h.join(".local/share/icons"));
+        search_roots.push(h.join(".local/share/flatpak/exports/share/icons"));
+    }
+
+    let themes = ["hicolor", "Yaru", "Papirus", "Papirus-Dark", "Adwaita", "elementary", "gnome"];
+    let sizes = ["128x128", "64x64", "48x48", "256x256", "32x32", "scalable"];
+    let exts = ["png", "svg"];
+
+    for root in &search_roots {
+        for theme in themes {
+            for size in sizes {
+                let base = root.join(theme).join(size).join("apps");
+                if !base.is_dir() {
+                    continue;
+                }
+                for ext in exts {
+                    let p = base.join(format!("{icon}.{ext}"));
+                    if p.is_file() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+    }
+
+    for pix in [
+        PathBuf::from("/usr/share/pixmaps"),
+        PathBuf::from("/usr/local/share/pixmaps"),
+    ] {
+        for ext in exts {
+            let p = pix.join(format!("{icon}.{ext}"));
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn load_icon_as_data_url(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    // Keep icons lightweight (skip anything > 256 KB)
+    if meta.len() == 0 || meta.len() > 262_144 {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    let mime = match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    };
+    Some(format!("data:{mime};base64,{}", base64_encode(&bytes)))
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
 }
 
 pub fn parse_desktop_file(desktop_id: &str, content: &str) -> Option<(DesktopEntry, Vec<String>)> {
@@ -92,6 +217,7 @@ pub fn parse_desktop_file(desktop_id: &str, content: &str) -> Option<(DesktopEnt
     let mut name: Option<String> = None;
     let mut exec_raw: Option<String> = None;
     let mut wm_class: Option<String> = None;
+    let mut icon_name: Option<String> = None;
     let mut categories = String::new();
     let mut no_display = false;
     let mut hidden = false;
@@ -119,6 +245,7 @@ pub fn parse_desktop_file(desktop_id: &str, content: &str) -> Option<(DesktopEnt
             "Name" if name.is_none() => name = Some(val.to_string()),
             "Exec" => exec_raw = Some(val.to_string()),
             "StartupWMClass" => wm_class = Some(val.to_string()),
+            "Icon" => icon_name = Some(val.to_string()),
             "Categories" => categories = val.to_string(),
             "NoDisplay" => no_display = val.eq_ignore_ascii_case("true"),
             "Hidden" => hidden = val.eq_ignore_ascii_case("true"),
@@ -126,11 +253,7 @@ pub fn parse_desktop_file(desktop_id: &str, content: &str) -> Option<(DesktopEnt
         }
     }
 
-    if (!entry_type.is_empty() && entry_type != "Application") || hidden {
-        return None;
-    }
-    // Skip NoDisplay entries unless they specify a StartupWMClass
-    if no_display && wm_class.is_none() {
+    if (!entry_type.is_empty() && entry_type != "Application") || hidden || no_display {
         return None;
     }
 
@@ -151,8 +274,30 @@ pub fn parse_desktop_file(desktop_id: &str, content: &str) -> Option<(DesktopEnt
     }
     if let Some(bin) = Path::new(&exec_args[0]).file_name().and_then(|s| s.to_str()) {
         let b = bin.to_lowercase();
-        if !b.is_empty() && b != "env" && b != "flatpak" {
+        if !b.is_empty()
+            && !matches!(b.as_str(), "env" | "flatpak" | "snap" | "sh" | "bash" | "python3" | "python")
+        {
             keys.push(b);
+        }
+    }
+    // Also index Snap binary names (e.g. `snap run spotify` -> `spotify`)
+    if exec_args.len() >= 3
+        && Path::new(&exec_args[0]).file_name().and_then(|s| s.to_str()) == Some("snap")
+        && exec_args[1] == "run"
+    {
+        let app = exec_args[2].trim().to_lowercase();
+        if !app.is_empty() {
+            keys.push(app);
+        }
+    }
+    // Also index Flatpak app ids (e.g. `flatpak run com.spotify.Client`)
+    if exec_args.len() >= 3
+        && Path::new(&exec_args[0]).file_name().and_then(|s| s.to_str()) == Some("flatpak")
+        && exec_args[1] == "run"
+    {
+        let app = exec_args[2].trim().to_lowercase();
+        if !app.is_empty() {
+            keys.push(app);
         }
     }
 
@@ -162,6 +307,7 @@ pub fn parse_desktop_file(desktop_id: &str, content: &str) -> Option<(DesktopEnt
             name,
             exec_args,
             category,
+            icon_name,
         },
         keys,
     ))

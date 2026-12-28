@@ -12,6 +12,10 @@ pub struct ClosedApp {
     pub desktop_id: Option<String>,
     pub command: Vec<String>,
     pub category: String,
+    #[serde(default)]
+    pub icon_name: Option<String>,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
     pub closed_at: u64,
     pub pinned: bool,
     pub reopen_count: u32,

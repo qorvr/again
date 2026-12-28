@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f2f7ff"/>
+      <stop offset="48%" stop-color="#8eb8eb"/>
+      <stop offset="52%" stop-color="#3f6ea6"/>
+      <stop offset="100%" stop-color="#193b68"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#76c7ff"/>
+      <stop offset="42%" stop-color="#2286e8"/>
+      <stop offset="58%" stop-color="#0b55bd"/>
+      <stop offset="100%" stop-color="#19a0e6"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="65%" stop-color="#e3f0ff"/>
+      <stop offset="100%" stop-color="#b5d3f7"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="88%" r="55%">
+      <stop offset="0%" stop-color="#70e3ff" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#70e3ff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sh" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#07224a" flood-opacity="0.55"/>
+    </filter>
+    <filter id="outer" x="-12%" y="-12%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#0b1f3d" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect x="18" y="16" width="220" height="220" rx="52" ry="52" fill="url(#rim)" filter="url(#outer)"/>
+  <rect x="28" y="26" width="200" height="200" rx="44" ry="44" fill="url(#body)"/>
+  <rect x="28" y="26" width="200" height="200" rx="44" ry="44" fill="url(#glow)"/>
+  <path d="M74 34 H182 C205 34 220 50 220 72 C220 96 198 118 128 118 C58 118 36 96 36 72 C36 50 51 34 74 34 Z" fill="url(#gloss)"/>
+  <g filter="url(#sh)">
+    <path d="M126 70 C90 70 61 95 58 130 L40 130 L74 168 L108 130 L88 130 C91 110 107 96 127 96 C150 96 168 114 168 136 C168 158 150 176 127 176 C115 176 105 171 98 164 L78 184 C91 197 108 204 128 204 C166 204 196 174 196 136 C196 99 165 70 126 70 Z" fill="url(#arrow)" stroke="#1b4d8f" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+</svg>

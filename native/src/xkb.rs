@@ -1,3 +1,10 @@
+// Minimal safe wrapper around the system `libxkbcommon` library.
+//
+// Turns raw Wayland key codes into real characters, key names, and active
+// modifier flags (Ctrl/Shift/Alt/Super) using the user's actual keyboard layout.
+// Also formats recorded combos into strings like `Ctrl+Shift+Y` while ignoring
+// lone modifiers and lock keys like CapsLock.
+
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::os::unix::io::RawFd;
 use std::ptr;

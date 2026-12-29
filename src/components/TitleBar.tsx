@@ -1,3 +1,5 @@
+// Unused legacy React titlebar component.
+
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AgainMarkIcon, CloseIcon, MinusIcon, PinOnTopIcon } from "./AppIcons";
 

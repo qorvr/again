@@ -1,3 +1,5 @@
+// Optional tiny Web Audio chime helper used by the legacy React UI.
+
 let audioCtx: AudioContext | null = null;
 
 function getCtx(): AudioContext | null {

@@ -1,3 +1,6 @@
+// Main React popup component (legacy Tauri/WebKitGTK UI — the active ultra-light UI lives in `native/`).
+// Renders the draggable titlebar, inline search bar, closed-app list, and the `Key · Light/Dark` footer.
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";

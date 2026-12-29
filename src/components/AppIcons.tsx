@@ -1,3 +1,5 @@
+// Small inline SVG icons used by the optional legacy React panels.
+
 interface IconProps {
   size?: number;
 }

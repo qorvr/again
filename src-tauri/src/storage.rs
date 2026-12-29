@@ -1,3 +1,11 @@
+// Settings and history storage (shared by both native and Tauri builds).
+//
+// Reads and writes simple JSON files in the standard XDG locations:
+//   - Settings: ~/.config/again/settings.json
+//   - History:  ~/.local/share/again/history.json
+// Writes go to a temp file first and then rename so a crash can't leave a
+// half-written or broken JSON file behind.
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

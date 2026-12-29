@@ -1,3 +1,10 @@
+// Legacy Tauri v2 backend for Again.
+//
+// The primary app now lives in `native/` (pure Wayland, ~2 MB RAM) and reuses
+// `desktop.rs`, `gnome.rs`, `storage.rs`, and `tracker.rs` directly from here.
+// This file wires those same modules into Tauri commands, events, and a global
+// shortcut plugin if you ever want to build the React/WebKitGTK version.
+
 mod desktop;
 mod gnome;
 mod storage;

@@ -1,3 +1,5 @@
+// Unused legacy React toolbar component.
+
 import { RefObject } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { ActiveTab } from "../types";

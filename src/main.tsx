@@ -1,3 +1,5 @@
+// React entry point for the Tauri/WebKitGTK build of Again.
+
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/dark-menu.css";

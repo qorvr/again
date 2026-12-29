@@ -1,3 +1,5 @@
+// Unused legacy React bottom status bar component.
+
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { ActiveTab } from "../types";

@@ -1,3 +1,10 @@
+// Desktop entry lookup and app relaunch helpers (shared by both native and Tauri builds).
+//
+// Scans the standard Linux application folders (system, local, Snap, and Flatpak)
+// to map running processes or window classes to friendly app names, categories,
+// and safe launch commands. When reopening an app, it prefers `gtk-launch` for
+// known `.desktop` IDs and otherwise spawns the app detached with no shell.
+
 use std::collections::HashMap;
 use std::fs;
 use std::os::unix::process::CommandExt;

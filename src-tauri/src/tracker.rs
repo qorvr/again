@@ -1,3 +1,11 @@
+// App and window tracking helpers (shared by both native and Tauri builds).
+//
+// Supports multiple Linux desktop setups:
+//   - Universal `/proc` fallback (cached by PID + inode ctime so unchanged apps
+//     don't re-read `cmdline` or `exe` on every tick)
+//   - Window-level polling for X11 (`xprop`), Hyprland (`hyprctl`), and Sway (`swaymsg`)
+//   - External event conversion for the GNOME Shell extension and `again-procwatch`
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;

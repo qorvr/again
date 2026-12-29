@@ -1,3 +1,13 @@
+// Again Window Watcher — optional GNOME Shell extension
+//
+// On GNOME Wayland, normal apps aren't allowed to see other apps' windows, and
+// some apps (like Files, Clocks, and Calculator) keep a background process alive
+// for ~20s after you close their window.
+//
+// This small extension runs inside GNOME Shell, watches normal desktop windows
+// open (`window-created`) and close (`unmanaged`), and sends a one-line JSON
+// message to Again's local socket so those closes show up instantly.
+
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';

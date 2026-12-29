@@ -1,3 +1,5 @@
+// Unused legacy React preferences panel (shortcut presets, ignore list, toggles).
+
 import { useState } from "react";
 import type { AppSettings, SettingsPatch } from "../types";
 import { ArrowLeftIcon, CheckIcon, CloseIcon, PowerIcon } from "./AppIcons";

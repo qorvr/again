@@ -1,3 +1,5 @@
+// Helper for turning a Unix timestamp into a short relative string (e.g. "Just now", "2m ago").
+
 export function formatRelativeTime(unixSeconds: number, nowMs: number): string {
   const diff = Math.max(0, Math.floor(nowMs / 1000) - unixSeconds);
   if (diff < 8) return "Just now";

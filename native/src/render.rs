@@ -1,3 +1,14 @@
+// Software renderer & layout math for the Again popup window.
+//
+// Draws the entire card (rounded translucent background, dividers, pixel mascot,
+// text, buttons, and scrollbar) directly into a raw ARGB8888 pixel buffer using
+// `ab_glyph` over read-only memory-mapped system TTF fonts. That keeps memory
+// usage around ~2 MB with no GTK, WebKit, or GPU drivers needed.
+//
+// If you want to tweak spacing, colors, font sizes, or row height, start with
+// the layout constants and `Palette::for_theme` below — `hit_test` shares the
+// exact same numbers so clicks always line up with what's drawn.
+
 use std::ffi::c_void;
 use std::os::unix::io::AsRawFd;
 use std::ptr;

@@ -1,3 +1,5 @@
+// Shared TypeScript interfaces matching the Rust structs serialized from `src-tauri/src/`.
+
 export interface ClosedApp {
   id: string;
   app_name: string;

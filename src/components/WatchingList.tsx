@@ -1,3 +1,5 @@
+// Unused legacy React list showing currently tracked open apps.
+
 import type { ActiveWindow } from "../types";
 import { ArrowLeftIcon, BanIcon, ZapIcon } from "./AppIcons";
 

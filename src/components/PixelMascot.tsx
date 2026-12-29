@@ -1,3 +1,5 @@
+// Unused legacy animated mascot component from an earlier UI iteration.
+
 import { motion } from "framer-motion";
 
 interface PixelMascotProps {

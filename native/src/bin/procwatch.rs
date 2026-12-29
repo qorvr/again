@@ -1,3 +1,17 @@
+// again-procwatch — tiny kernel process watcher for Again
+//
+// Subscribes to Linux kernel process start/exit events (via Netlink `cn_proc`)
+// instead of polling `/proc`. While nothing is starting or exiting it sits
+// completely asleep with 0% CPU and 0 syscalls, then wakes up the instant a
+// process launches or closes and notifies Again over its local Unix socket.
+//
+// Flags:
+//   --uid <id>       Only watch processes owned by this user ID (default: current user)
+//   --socket <path>  Unix socket to send JSON events to (default: $XDG_RUNTIME_DIR/again.sock)
+//   --stdout         Print events to stdout instead of sending them to a socket
+//
+// Needs CAP_NET_ADMIN to bind the kernel connector socket (e.g. via `setcap` or systemd).
+
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs;

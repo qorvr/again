@@ -1,3 +1,13 @@
+// Again (native Linux client)
+//
+// This is the main entry point for the lightweight popup app. It:
+//   1. Handles `--toggle` immediately so pressing your shortcut feels instant.
+//   2. Keeps only one copy running using a lock file (`again.lock`).
+//   3. Listens on a small local Unix socket (`again.sock`) for toggles and
+//      instant open/close events from `again-procwatch` or the GNOME extension.
+//   4. Falls back to a cached `/proc` scan if `again-procwatch` isn't running.
+//   5. Runs the Wayland popup loop (hidden by default when started with `--hidden`).
+
 #[path = "../../src-tauri/src/desktop.rs"]
 mod desktop;
 #[path = "../../src-tauri/src/gnome.rs"]

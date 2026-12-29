@@ -1,3 +1,17 @@
+// Wayland popup window management and event loop.
+//
+// Creates the window only when shown, and destroys the surface, shared-memory
+// buffer, and font mappings when hidden so background RAM drops to ~1.5 MB and
+// the icon disappears from the dock automatically.
+//
+// Also handles:
+//   - Titlebar dragging (`xdg_toplevel::move`) and edge/corner resizing (`resize`)
+//   - Crisp built-in 16×16 cursors (arrow, hand, white-core I-beam, resize arrows)
+//   - Explicit search focus (click Search… or press `/` to type; Esc/click outside leaves)
+//   - Inline shortcut recording (`Key` in the footer) and Light/Dark theme toggling
+//   - A `poll()` loop that sleeps forever when hidden and wakes once/sec when visible
+//     just to keep the `(12s)` / `(3m)` timestamps ticking live.
+
 use std::ffi::c_void;
 use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::ptr;

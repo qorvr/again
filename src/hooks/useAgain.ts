@@ -1,3 +1,6 @@
+// React hook wrapping Tauri IPC commands and live `state-updated` events.
+// Falls back to safe defaults when previewing the UI in a regular browser.
+
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

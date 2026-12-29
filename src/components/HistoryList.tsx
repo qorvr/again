@@ -1,3 +1,5 @@
+// Unused legacy React component from an earlier multi-panel UI design.
+
 import { useState } from "react";
 import { motion } from "framer-motion";
 import type { ClosedApp } from "../types";

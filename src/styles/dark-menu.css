@@ -1,3 +1,6 @@
+/* Styles for the Tauri/WebKitGTK popup UI (dark by default, light via `.theme-light`).
+ * Colors and divider shades live in CSS custom properties at `.notif-stage`. */
+
 * {
   box-sizing: border-box;
   margin: 0;

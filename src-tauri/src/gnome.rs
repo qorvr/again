@@ -1,3 +1,11 @@
+// GNOME global keyboard shortcut sync (shared by both native and Tauri builds).
+//
+// On GNOME Wayland, normal X11 global hotkey grabs don't work across native
+// Wayland apps. Instead, we register or reuse a custom GNOME shortcut via
+// `gsettings` that runs `again-native --toggle` whenever you press your key combo.
+// `find_or_allocate_path` reuses Again's existing slot or picks the first free
+// `custom{N}/` entry so we never overwrite another shortcut of yours.
+
 use std::process::Command;
 
 const KEYBINDING_PREFIX: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/";

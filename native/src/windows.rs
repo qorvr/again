@@ -12,7 +12,9 @@ use std::ptr::{null, null_mut};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
+use windows_sys::Win32::Foundation::{
+    COLORREF, GetLastError, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM,
+};
 use windows_sys::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
@@ -20,22 +22,21 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, GetLastError, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
-    VK_BACK, VK_ESCAPE, VK_RETURN, VK_SHIFT,
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, ReleaseCapture,
+    UnregisterHotKey, VK_BACK, VK_ESCAPE, VK_RETURN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GetMessageW,
-    GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindowVisible, KillTimer, MSG, PostQuitMessage, RegisterClassW, ReleaseCapture,
-    SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SendMessageW, SetTimer,
-    ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_CHAR, WM_CLOSE, WM_DESTROY,
-    WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCLBUTTONDOWN,
-    WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetMessageW, GetSystemMetrics,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, KillTimer,
+    MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW,
+    SW_SHOWNORMAL, SendMessageW, SetTimer, ShowWindow, TranslateMessage, ULW_ALPHA,
+    UpdateLayeredWindow, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCLBUTTONDOWN, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::render::{self, Fonts, HitTarget, RenderState, Theme, UiRow};
@@ -54,7 +55,7 @@ struct WinEntry {
 }
 
 struct WinState {
-    hwnd: HWND,
+    hwnd: isize,
     visible: bool,
     width: i32,
     height: i32,
@@ -269,7 +270,7 @@ fn paint_layered(st: &mut WinState) {
                 SourceConstantAlpha: 255,
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
-            UpdateLayeredWindow(st.hwnd, screen_dc, null(), &sz, mem_dc, &src, 0 as COLORREF, &blend, ULW_ALPHA);
+            UpdateLayeredWindow(st.hwnd as HWND, screen_dc, null(), &sz, mem_dc, &src, 0 as COLORREF, &blend, ULW_ALPHA);
             SelectObject(mem_dc, old);
             DeleteObject(bmp as _);
         }
@@ -294,7 +295,7 @@ fn reopen_index(st: &mut WinState, idx: usize) {
     let _ = save_history(&st.history);
     if st.settings.auto_hide_on_reopen {
         st.visible = false;
-        unsafe { ShowWindow(st.hwnd, SW_HIDE) };
+        unsafe { ShowWindow(st.hwnd as HWND, SW_HIDE) };
     }
 }
 
@@ -626,7 +627,7 @@ pub fn run() {
         SetTimer(hwnd, TIMER_CLOCK_ID, 1000, None);
 
         let _ = STATE.set(Mutex::new(WinState {
-            hwnd,
+            hwnd: hwnd as isize,
             visible: !start_hidden,
             width: w,
             height: h,

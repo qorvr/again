@@ -113,10 +113,6 @@ enum CursorKind {
     Arrow,
     Hand,
     Text,
-    ResizeH,
-    ResizeV,
-    ResizeNwse,
-    ResizeNesw,
 }
 
 impl CursorKind {
@@ -127,15 +123,9 @@ impl CursorKind {
             | HitTarget::OpenBtn(_)
             | HitTarget::FooterKey
             | HitTarget::FooterTheme
-            | HitTarget::FooterCancelRecord => Self::Hand,
+            | HitTarget::FooterCancelRecord
+            | HitTarget::Resize(_) => Self::Hand,
             HitTarget::SearchBox => Self::Text,
-            HitTarget::Resize(m) => match m {
-                1 | 2 => Self::ResizeV,
-                4 | 8 => Self::ResizeH,
-                5 | 10 => Self::ResizeNwse,
-                6 | 9 => Self::ResizeNesw,
-                _ => Self::Arrow,
-            },
             _ => Self::Arrow,
         }
     }
@@ -195,86 +185,10 @@ impl CursorKind {
             "....BWWBBWWB....",
             "....BBB..BBB....",
         ];
-        const RESIZE_H: &[&str] = &[
-            "................",
-            "................",
-            "................",
-            "................",
-            "....B......B....",
-            "...BB......BB...",
-            "..BWB......BWB..",
-            ".BWWBBBBBBBBWWB.",
-            "BWWWWWWWWWWWWWWB",
-            ".BWWBBBBBBBBWWB.",
-            "..BWB......BWB..",
-            "...BB......BB...",
-            "....B......B....",
-            "................",
-            "................",
-            "................",
-        ];
-        const RESIZE_V: &[&str] = &[
-            ".......BB.......",
-            "......BWWB......",
-            ".....BWWWWB.....",
-            "....BWWWWWWB....",
-            "....BBBWBBBB....",
-            "......BWB.......",
-            "......BWB.......",
-            "......BWB.......",
-            "......BWB.......",
-            "......BWB.......",
-            "......BWB.......",
-            "....BBBWBBBB....",
-            "....BWWWWWWB....",
-            ".....BWWWWB.....",
-            "......BWWB......",
-            ".......BB.......",
-        ];
-        const RESIZE_NWSE: &[&str] = &[
-            "................",
-            ".BBBBBB.........",
-            ".BWWWWB.........",
-            ".BWWBB..........",
-            ".BWBWB..........",
-            ".BWB.WB.........",
-            ".BB..BWB........",
-            "......BWB..BB...",
-            ".......BWB.BWB..",
-            "........BWBWWB..",
-            ".........BBWWB..",
-            ".........BWWWB..",
-            ".........BWWWB..",
-            ".........BBBBB..",
-            "................",
-            "................",
-        ];
-        const RESIZE_NESW: &[&str] = &[
-            "................",
-            ".........BBBBBB.",
-            ".........BWWWWB.",
-            "..........BBWWB.",
-            "..........BWBWB.",
-            ".........BW.BWB.",
-            "........BWB..BB.",
-            "...BB..BWB......",
-            "..BWB.BWB.......",
-            "..BWWBWB........",
-            "..BWWBB.........",
-            "..BWWWB.........",
-            "..BWWWB.........",
-            "..BBBBB.........",
-            "................",
-            "................",
-        ];
         match self {
             Self::Arrow => (ARROW, 1, 1),
             Self::Hand => (HAND, 5, 1),
             Self::Text => (TEXT, 7, 8),
-            Self::ResizeH => (RESIZE_H, 8, 8),
-            Self::ResizeV => (RESIZE_V, 8, 8),
-            Self::ResizeNwse => (RESIZE_NWSE, 8, 8),
-            Self::ResizeNesw => (RESIZE_NESW, 8, 8),
         }
     }
 }

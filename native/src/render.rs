@@ -759,13 +759,13 @@ fn draw_mascot(buf: &mut [u8], w: usize, h: usize, ox: i32, oy: i32) {
 fn format_ago(now: u64, closed_at: u64) -> String {
     let diff = now.saturating_sub(closed_at);
     if diff < 60 {
-        format!("{diff}s ago")
+        format!("{diff}s")
     } else if diff < 3600 {
-        format!("{}m ago", diff / 60)
+        format!("{}m", diff / 60)
     } else if diff < 86_400 {
-        format!("{}h ago", diff / 3600)
+        format!("{}h", diff / 3600)
     } else {
-        format!("{}d ago", diff / 86_400)
+        format!("{}d", diff / 86_400)
     }
 }
 

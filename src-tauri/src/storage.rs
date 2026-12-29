@@ -65,6 +65,21 @@ impl Default for AppSettings {
 }
 
 pub fn config_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("again");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("again");
+        }
+    }
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         return PathBuf::from(xdg).join("again");
     }
@@ -74,13 +89,20 @@ pub fn config_dir() -> PathBuf {
 }
 
 pub fn data_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
-        return PathBuf::from(xdg).join("again");
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        return config_dir();
     }
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into()))
-        .join(".local")
-        .join("share")
-        .join("again")
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            return PathBuf::from(xdg).join("again");
+        }
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into()))
+            .join(".local")
+            .join("share")
+            .join("again")
+    }
 }
 
 fn autostart_path() -> PathBuf {

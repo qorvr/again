@@ -636,7 +636,7 @@ pub fn load_theme() -> Theme {
     }
 }
 
-fn save_theme(theme: Theme) {
+pub fn save_theme(theme: Theme) {
     let dir = crate::storage::config_dir();
     let _ = std::fs::create_dir_all(&dir);
     let val = match theme {

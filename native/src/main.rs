@@ -1,25 +1,52 @@
-// Again (native Linux client)
+// Again (cross-platform native client)
 //
-// This is the main entry point for the lightweight popup app. It:
+// Runs as one tiny native app across Linux (Wayland + X11), Windows (8/8.1/10/11),
+// and macOS (12 through latest) with zero browser engine behind it.
+//
+// On Linux, this entry point:
 //   1. Handles `--toggle` immediately so pressing your shortcut feels instant.
 //   2. Keeps only one copy running using a lock file (`again.lock`).
 //   3. Listens on a small local Unix socket (`again.sock`) for toggles and
 //      instant open/close events from `again-procwatch` or the GNOME extension.
 //   4. Falls back to a cached `/proc` scan if `again-procwatch` isn't running.
-//   5. Runs the Wayland popup loop (hidden by default when started with `--hidden`).
+//   5. Uses Wayland when available and falls back automatically to pure-Rust X11
+//      (override with `--backend=x11` or `--backend=wayland`).
 
+#[cfg(target_os = "linux")]
 #[path = "../../src-tauri/src/desktop.rs"]
 mod desktop;
+#[cfg(target_os = "linux")]
 #[path = "../../src-tauri/src/gnome.rs"]
 mod gnome;
+#[cfg(target_os = "macos")]
+mod macos;
 mod render;
 #[path = "../../src-tauri/src/storage.rs"]
 mod storage;
+#[cfg(target_os = "linux")]
 #[path = "../../src-tauri/src/tracker.rs"]
 mod tracker;
+#[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "linux")]
+mod x11;
+#[cfg(target_os = "linux")]
 mod xkb;
 
+#[cfg(target_os = "windows")]
+fn main() {
+    windows::run();
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    macos::run();
+}
+
+#[cfg(target_os = "linux")]
+mod linux_main {
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::io::{Read, Write};
@@ -33,13 +60,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
-use desktop::DesktopIndex;
-use storage::{ClosedApp, load_history, load_settings, save_history};
-use tracker::{
-    ActiveWindow, DisplayBackend, ProcCache, build_external_closed_window, is_ignored,
+use crate::desktop::DesktopIndex;
+use crate::gnome;
+use crate::storage::{ClosedApp, load_history, load_settings, save_history};
+use crate::tracker::{
+    self, ActiveWindow, DisplayBackend, ProcCache, build_external_closed_window, is_ignored,
     poll_proc_apps, poll_windows, resolve_proc_window,
 };
-use wayland::{SharedCore, load_theme, run_event_loop};
+use crate::wayland::{SharedCore, load_theme, run_event_loop};
+use crate::x11;
 
 unsafe extern "C" {
     fn pipe2(fds: *mut RawFd, flags: i32) -> i32;
@@ -169,9 +198,11 @@ fn record_closed_window(
     true
 }
 
-fn main() {
+pub fn main() {
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     let want_toggle = std::env::args().any(|a| a == "--toggle");
+    let force_x11 = std::env::args().any(|a| a == "--backend=x11");
+    let force_wayland = std::env::args().any(|a| a == "--backend=wayland");
     if want_toggle && try_send_toggle() {
         return;
     }
@@ -407,5 +438,17 @@ fn main() {
     }
 
     let _keep_wakeup_w = wakeup_w;
-    run_event_loop(core, wakeup_r);
+    let use_wayland = !force_x11
+        && (force_wayland || std::env::var_os("WAYLAND_DISPLAY").is_some());
+    if use_wayland {
+        run_event_loop(core, wakeup_r);
+    } else {
+        x11::run_event_loop(core, wakeup_r);
+    }
+}
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    linux_main::main();
 }

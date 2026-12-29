@@ -12,6 +12,8 @@
 //
 // Needs CAP_NET_ADMIN to bind the kernel connector socket (e.g. via `setcap` or systemd).
 
+#[cfg(target_os = "linux")]
+mod linux_procwatch {
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs;
@@ -161,7 +163,7 @@ fn emit_socket(sock_path: &PathBuf, json: &str) {
     }
 }
 
-fn main() {
+pub fn main() {
     let mut target_uid: u32 = unsafe { getuid() };
     let mut sock_path = std::env::var_os("XDG_RUNTIME_DIR")
         .map(|d| PathBuf::from(d).join("again.sock"))
@@ -283,4 +285,15 @@ fn main() {
             _ => {}
         }
     }
+}
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    linux_procwatch::main();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    eprintln!("again-procwatch is Linux-only (Windows and macOS track closes natively inside again-native).");
 }

@@ -9,34 +9,39 @@
 // the layout constants and `Palette::for_theme` below — `hit_test` shares the
 // exact same numbers so clicks always line up with what's drawn.
 
-use std::ffi::c_void;
-use std::os::unix::io::AsRawFd;
-use std::ptr;
-
 use ab_glyph::{Font as AbFont, FontRef, PxScale, ScaleFont};
 
-const PROT_READ: i32 = 1;
-const MAP_PRIVATE: i32 = 2;
-
-unsafe extern "C" {
-    fn mmap(addr: *mut c_void, len: usize, prot: i32, flags: i32, fd: i32, off: isize) -> *mut c_void;
-    fn munmap(addr: *mut c_void, len: usize) -> i32;
-}
-
+#[cfg(unix)]
 struct MappedFile {
-    ptr: *mut c_void,
+    ptr: *mut std::ffi::c_void,
     len: usize,
 }
 
+#[cfg(unix)]
 impl MappedFile {
     fn open(path: &str) -> Option<Self> {
+        use std::os::unix::io::AsRawFd;
+        const PROT_READ: i32 = 1;
+        const MAP_PRIVATE: i32 = 2;
+        unsafe extern "C" {
+            fn mmap(
+                addr: *mut std::ffi::c_void,
+                len: usize,
+                prot: i32,
+                flags: i32,
+                fd: i32,
+                off: isize,
+            ) -> *mut std::ffi::c_void;
+            fn munmap(addr: *mut std::ffi::c_void, len: usize) -> i32;
+        }
+        let _ = munmap;
         let file = std::fs::File::open(path).ok()?;
         let len = file.metadata().ok()?.len() as usize;
         if len == 0 {
             return None;
         }
-        let ptr = unsafe { mmap(ptr::null_mut(), len, PROT_READ, MAP_PRIVATE, file.as_raw_fd(), 0) };
-        if ptr == (-1isize) as *mut c_void || ptr.is_null() {
+        let ptr = unsafe { mmap(std::ptr::null_mut(), len, PROT_READ, MAP_PRIVATE, file.as_raw_fd(), 0) };
+        if ptr == (-1isize) as *mut std::ffi::c_void || ptr.is_null() {
             return None;
         }
         Some(Self { ptr, len })
@@ -47,11 +52,35 @@ impl MappedFile {
     }
 }
 
+#[cfg(unix)]
 impl Drop for MappedFile {
     fn drop(&mut self) {
+        unsafe extern "C" {
+            fn munmap(addr: *mut std::ffi::c_void, len: usize) -> i32;
+        }
         unsafe {
             munmap(self.ptr, self.len);
         }
+    }
+}
+
+#[cfg(not(unix))]
+struct MappedFile {
+    bytes: Vec<u8>,
+}
+
+#[cfg(not(unix))]
+impl MappedFile {
+    fn open(path: &str) -> Option<Self> {
+        let bytes = std::fs::read(path).ok()?;
+        if bytes.is_empty() {
+            return None;
+        }
+        Some(Self { bytes })
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.bytes
     }
 }
 
@@ -188,16 +217,62 @@ pub struct Fonts {
 
 impl Fonts {
     pub fn load() -> Option<Self> {
-        let regular_candidates = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
-            "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
-        ];
-        let bold_candidates = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
-            "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
-        ];
+        #[cfg(target_os = "linux")]
+        let (regular_candidates, bold_candidates): (&[&str], &[&str]) = (
+            &[
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+                "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+                "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+                "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/gnu-free/FreeSans.ttf",
+            ],
+            &[
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+                "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+                "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+                "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+                "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+                "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/gnu-free/FreeSansBold.ttf",
+            ],
+        );
+        #[cfg(target_os = "windows")]
+        let (regular_candidates, bold_candidates): (&[&str], &[&str]) = (
+            &[
+                r"C:\Windows\Fonts\segoeui.ttf",
+                r"C:\Windows\Fonts\arial.ttf",
+                r"C:\Windows\Fonts\calibri.ttf",
+            ],
+            &[
+                r"C:\Windows\Fonts\segoeuib.ttf",
+                r"C:\Windows\Fonts\arialbd.ttf",
+                r"C:\Windows\Fonts\calibrib.ttf",
+            ],
+        );
+        #[cfg(target_os = "macos")]
+        let (regular_candidates, bold_candidates): (&[&str], &[&str]) = (
+            &[
+                "/System/Library/Fonts/Supplemental/Arial.ttf",
+                "/System/Library/Fonts/Helvetica.ttc",
+                "/Library/Fonts/Arial.ttf",
+            ],
+            &[
+                "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                "/Library/Fonts/Arial Bold.ttf",
+            ],
+        );
         let regular_map = regular_candidates.iter().find_map(|p| MappedFile::open(p))?;
         let bold_map = bold_candidates
             .iter()
@@ -844,4 +919,70 @@ fn draw_text_clipped(
         x += adv;
     }
     x - start_x
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_state<'a>(rows: &'a [UiRow], hover: &'a HitTarget) -> RenderState<'a> {
+        RenderState {
+            width: 306,
+            height: 394,
+            theme: Theme::Dark,
+            search: "",
+            search_focused: false,
+            rows,
+            now_unix: 1000,
+            scroll_y: 0,
+            recording_key: false,
+            shortcut: "Ctrl+Shift+Y",
+            hover,
+        }
+    }
+
+    #[test]
+    fn formats_compact_relative_times() {
+        assert_eq!(format_ago(1000, 995), "5s");
+        assert_eq!(format_ago(1000, 880), "2m");
+        assert_eq!(format_ago(10_000, 2_800), "2h");
+        assert_eq!(format_ago(200_000, 0), "2d");
+    }
+
+    #[test]
+    fn hit_tests_buttons_rows_footer_and_resize_edges() {
+        let rows = vec![UiRow {
+            app_name: "Files".to_string(),
+            closed_at: 990,
+        }];
+        let st = sample_state(&rows, &HitTarget::None);
+        assert_eq!(hit_test(&st, 2.0, 200.0), HitTarget::Resize(4));
+        assert_eq!(hit_test(&st, 304.0, 392.0), HitTarget::Resize(10));
+        assert_eq!(hit_test(&st, 150.0, 20.0), HitTarget::DragTitle);
+        assert_eq!(hit_test(&st, 150.0, 65.0), HitTarget::SearchBox);
+        assert_eq!(hit_test(&st, 120.0, 110.0), HitTarget::Row(0));
+        assert_eq!(hit_test(&st, 270.0, 110.0), HitTarget::OpenBtn(0));
+        assert_eq!(hit_test(&st, 280.0, 375.0), HitTarget::FooterTheme);
+        assert_eq!(hit_test(&st, 240.0, 375.0), HitTarget::FooterKey);
+    }
+
+    #[test]
+    fn renders_both_themes_when_fonts_available() {
+        let Some(fonts) = Fonts::load() else {
+            return;
+        };
+        let rows = vec![UiRow {
+            app_name: "Terminal".to_string(),
+            closed_at: 988,
+        }];
+        let mut buf = vec![0u8; 306 * 394 * 4];
+        for theme in [Theme::Dark, Theme::Light] {
+            let mut st = sample_state(&rows, &HitTarget::None);
+            st.theme = theme;
+            render(&mut buf, &st, &fonts);
+            // Center of the card must be non-transparent
+            let center_alpha = buf[(197 * 306 + 153) * 4 + 3];
+            assert!(center_alpha > 0);
+        }
+    }
 }

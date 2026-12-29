@@ -2,13 +2,38 @@
 
 Ever accidentally closed an app and wished you could press a shortcut to bring it right back?
 
-**Again** is a tiny Linux desktop app that works like `Ctrl + Shift + T` in your browser — except for your entire desktop. It quietly remembers the apps you recently closed and pops up a clean little window whenever you need to reopen one.
+**Again** is a tiny native desktop app for **Linux**, **Windows**, and **macOS** that works like `Ctrl + Shift + T` in your browser — except for your entire desktop. It quietly remembers the apps you recently closed and pops up a clean little window whenever you need to reopen one.
+
+**Website:** [again.pending.one](https://again.pending.one) · **Get Started:** [again.pending.one/docs/getting-started](https://again.pending.one/docs/getting-started) · **Changelogs:** [again.pending.one/changelog](https://again.pending.one/changelog) · **Releases:** [GitHub Releases](https://github.com/qorvr/again/releases)
+
+## Quick Install
+
+**Linux** (Wayland & X11 — Ubuntu, Debian, Fedora, Arch, Mint, openSUSE & 50+ distros):
+
+```sh
+curl -fsSL https://again.pending.one/download/linux/ubuntu-24.04 | sh
+```
+
+**Windows** (8, 8.1, 10 & 11 — PowerShell):
+
+```powershell
+irm https://again.pending.one/download/windows/win11 | iex
+```
+
+**macOS** (12 Monterey through latest — Apple Silicon & Intel):
+
+```sh
+curl -fsSL https://again.pending.one/download/macos/macos-15 | sh
+```
+
+Follow the full setup guide at [again.pending.one/docs/getting-started](https://again.pending.one/docs/getting-started).
 
 ## What It Does
 
 - **Reopen closed apps in one click** — press **`Ctrl + Shift + Y`** from anywhere, pick the app you want, and hit **Open** (or press **Enter**).
-- **Super lightweight** — runs as a small native Linux app using only about **2 MB of memory** in the background, with zero browser engine behind it.
-- **Simple, clean popup** — numbered list of your recently closed apps with how long ago each one closed (`12s`, `3m`, `1h`), an inline search bar, and a **Light / Dark** toggle at the bottom.
+- **Super lightweight** — pure native binary (~990 KB) using only about **2 MB of memory** in the background, with zero browser engine behind it.
+- **Cross-platform** — native backends for Linux (Wayland & X11), Windows (pure Win32), and macOS (AppKit + Carbon).
+- **Simple, clean popup** — numbered list of your recently closed apps with compact timestamps (`12s`, `3m`, `1h`), an inline search bar, and a **Light / Dark** toggle at the bottom.
 - **Change your shortcut anytime** — click **Key** at the bottom right, press your new key combo, and you're done.
 - **Stays out of your way** — starts silently in the background with no window popping up on login. It only shows up when you press your shortcut.
 
@@ -37,12 +62,21 @@ gnome-extensions enable again-watcher@pending.again
 ## Build & Run
 
 ```bash
-cd native
+git clone https://github.com/qorvr/again.git
+cd again/native
 cargo build --release
 ./target/release/again-native
 ```
 
 You can also pass `--hidden` to start it silently in the background, or `--toggle` to show/hide an already running window.
+
+## Links
+
+- **Homepage & Downloads:** https://again.pending.one
+- **Get Started Guide:** https://again.pending.one/docs/getting-started
+- **Changelogs:** https://again.pending.one/changelog
+- **Releases:** https://github.com/qorvr/again/releases
+- **Issues:** https://github.com/qorvr/again/issues
 
 ## License
 

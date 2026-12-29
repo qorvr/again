@@ -5,17 +5,17 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 export default class AgainWatcherExtension extends Extension {
     enable() {
-        this._createdId = global.display.connect('window-created', (_display, win) => {
-            this._trackWindow(win);
-        });
         this._signals = new Map();
+        this._createdId = global.display.connect('window-created', (_display, win) => {
+            this._trackWindow(win, true);
+        });
         for (const actor of global.get_window_actors()) {
             const win = actor.get_meta_window();
-            if (win) this._trackWindow(win);
+            if (win) this._trackWindow(win, false);
         }
     }
 
-    _trackWindow(win) {
+    _trackWindow(win, emitOpen) {
         if (!win || this._signals.has(win)) return;
         if (win.get_window_type() !== Meta.WindowType.NORMAL) return;
 
@@ -24,11 +24,21 @@ export default class AgainWatcherExtension extends Extension {
         let lastTitle = win.get_title() || '';
         let lastPid = win.get_pid() || 0;
 
+        if (emitOpen) {
+            this._send({
+                event: 'opened',
+                wm_class: lastClass,
+                app_id: lastAppId,
+                title: lastTitle,
+                pid: lastPid || null,
+            });
+        }
+
         const titleId = win.connect('notify::title', () => {
             lastTitle = win.get_title() || lastTitle;
         });
         const unmanagedId = win.connect('unmanaged', () => {
-            this._sendClosed({
+            this._send({
                 event: 'closed',
                 wm_class: win.get_wm_class() || lastClass,
                 app_id: win.get_gtk_application_id() || lastAppId,
@@ -50,9 +60,10 @@ export default class AgainWatcherExtension extends Extension {
         this._signals.delete(win);
     }
 
-    _sendClosed(payload) {
+    _send(payload) {
         try {
-            const runtimeDir = GLib.getenv('XDG_RUNTIME_DIR') || `/run/user/${GLib.get_real_name()}`;
+            const runtimeDir = GLib.getenv('XDG_RUNTIME_DIR');
+            if (!runtimeDir) return;
             const sockPath = `${runtimeDir}/again.sock`;
             if (!GLib.file_test(sockPath, GLib.FileTest.EXISTS)) return;
 

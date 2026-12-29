@@ -207,7 +207,7 @@ pub fn poll_proc_apps(
     (current, closed)
 }
 
-fn resolve_proc_window(pid: u32, index: &DesktopIndex) -> Option<ActiveWindow> {
+pub fn resolve_proc_window(pid: u32, index: &DesktopIndex) -> Option<ActiveWindow> {
     let args = read_proc_command(pid)?;
     let joined = args.join(" ").to_lowercase();
     if HELPER_SUBSTRINGS.iter().any(|s| joined.contains(s)) {

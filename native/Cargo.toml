@@ -7,6 +7,10 @@ edition = "2024"
 name = "again-native"
 path = "src/main.rs"
 
+[[bin]]
+name = "again-procwatch"
+path = "src/bin/procwatch.rs"
+
 [dependencies]
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }

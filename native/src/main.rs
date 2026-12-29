@@ -17,6 +17,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -26,7 +27,7 @@ use desktop::DesktopIndex;
 use storage::{ClosedApp, load_history, load_settings, save_history};
 use tracker::{
     ActiveWindow, DisplayBackend, ProcCache, build_external_closed_window, is_ignored,
-    poll_proc_apps, poll_windows,
+    poll_proc_apps, poll_windows, resolve_proc_window,
 };
 use wayland::{SharedCore, load_theme, run_event_loop};
 
@@ -216,6 +217,7 @@ fn main() {
     let wake_fd_trk = wakeup_w.as_raw_fd();
 
     let next_id = Arc::new(Mutex::new(0u64));
+    let last_procwatch = Arc::new(AtomicU64::new(0));
     let core = Arc::new(Mutex::new(SharedCore {
         history,
         settings: settings.clone(),
@@ -230,11 +232,19 @@ fn main() {
         let core_ipc = Arc::clone(&core);
         let idx_ipc = Arc::clone(&desktop_index);
         let next_ipc = Arc::clone(&next_id);
+        let pw_ipc = Arc::clone(&last_procwatch);
+        let proc_map_seed = proc_map.clone();
         let path = socket_path();
         let _ = std::fs::remove_file(&path);
         if let Ok(listener) = UnixListener::bind(&path) {
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
             std::thread::spawn(move || {
+                let mut pid_windows: HashMap<u32, ActiveWindow> = HashMap::new();
+                for win in proc_map_seed.values() {
+                    if let Some(pid) = win.pid {
+                        pid_windows.insert(pid, win.clone());
+                    }
+                }
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else {
                         continue;
@@ -249,26 +259,64 @@ fn main() {
                             notify_ui(wake_fd_ipc);
                         } else if msg.starts_with('{')
                             && let Ok(ev) = serde_json::from_str::<ClosedWindowEvent>(&msg)
-                            && ev.event == "closed"
                         {
-                            let win = build_external_closed_window(
-                                ev.wm_class,
-                                ev.app_id,
-                                ev.title,
-                                ev.pid,
-                                &idx_ipc,
-                            );
-                            let mut dirty = false;
-                            if let (Ok(mut c), Ok(mut nid)) = (core_ipc.lock(), next_ipc.lock())
-                                && c.settings.tracking_enabled
-                                && record_closed_window(&mut c, win, now_unix(), &mut nid)
-                            {
-                                let _ = save_history(&c.history);
-                                c.data_dirty = true;
-                                dirty = true;
-                            }
-                            if dirty {
-                                notify_ui(wake_fd_ipc);
+                            let now = now_unix();
+                            match ev.event.as_str() {
+                                "proc_hello" => {
+                                    pw_ipc.store(now, Ordering::Relaxed);
+                                }
+                                "proc_open" => {
+                                    pw_ipc.store(now, Ordering::Relaxed);
+                                    if let Some(pid) = ev.pid
+                                        && let Some(win) = resolve_proc_window(pid, &idx_ipc)
+                                    {
+                                        pid_windows.insert(pid, win);
+                                    }
+                                }
+                                "proc_exit" => {
+                                    pw_ipc.store(now, Ordering::Relaxed);
+                                    if let Some(pid) = ev.pid
+                                        && let Some(win) = pid_windows.remove(&pid)
+                                    {
+                                        let mut dirty = false;
+                                        if let (Ok(mut c), Ok(mut nid)) =
+                                            (core_ipc.lock(), next_ipc.lock())
+                                            && c.settings.tracking_enabled
+                                            && record_closed_window(&mut c, win, now, &mut nid)
+                                        {
+                                            let _ = save_history(&c.history);
+                                            c.data_dirty = true;
+                                            dirty = true;
+                                        }
+                                        if dirty {
+                                            notify_ui(wake_fd_ipc);
+                                        }
+                                    }
+                                }
+                                "closed" => {
+                                    let win = build_external_closed_window(
+                                        ev.wm_class,
+                                        ev.app_id,
+                                        ev.title,
+                                        ev.pid,
+                                        &idx_ipc,
+                                    );
+                                    let mut dirty = false;
+                                    if let (Ok(mut c), Ok(mut nid)) =
+                                        (core_ipc.lock(), next_ipc.lock())
+                                        && c.settings.tracking_enabled
+                                        && record_closed_window(&mut c, win, now, &mut nid)
+                                    {
+                                        let _ = save_history(&c.history);
+                                        c.data_dirty = true;
+                                        dirty = true;
+                                    }
+                                    if dirty {
+                                        notify_ui(wake_fd_ipc);
+                                    }
+                                }
+                                // "opened" window events can be consumed here for instant active list
+                                _ => {}
                             }
                         }
                     }
@@ -282,6 +330,7 @@ fn main() {
         let core_trk = Arc::clone(&core);
         let idx_trk = Arc::clone(&desktop_index);
         let next_trk = Arc::clone(&next_id);
+        let pw_trk = Arc::clone(&last_procwatch);
         std::thread::spawn(move || {
             let mut prev_map = active_map;
             let mut prev_proc = proc_map;
@@ -289,6 +338,14 @@ fn main() {
             loop {
                 std::thread::sleep(Duration::from_millis(1500));
                 tick = tick.wrapping_add(1);
+
+                // When again-procwatch (Netlink cn_proc) is active, pause /proc polling
+                // so idle background syscalls drop to 0/s.
+                let last_pw = pw_trk.load(Ordering::Relaxed);
+                let pw_alive = last_pw > 0 && now_unix().saturating_sub(last_pw) <= 60;
+                if pw_alive {
+                    continue;
+                }
 
                 let (tracking, ignore_apps) = {
                     let Ok(c) = core_trk.lock() else {

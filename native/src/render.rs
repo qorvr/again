@@ -100,7 +100,7 @@ impl Palette {
     fn for_theme(theme: Theme) -> Self {
         match theme {
             Theme::Dark => Self {
-                bg: Rgba(24, 24, 27, 138),
+                bg: Rgba(24, 24, 27, 168),
                 fg: Rgba(242, 242, 247, 255),
                 fg_muted: Rgba(235, 235, 245, 160),
                 fg_dim: Rgba(235, 235, 245, 148),
@@ -116,7 +116,7 @@ impl Palette {
                 scrollbar: Rgba(255, 255, 255, 58),
             },
             Theme::Light => Self {
-                bg: Rgba(245, 245, 247, 148),
+                bg: Rgba(245, 245, 247, 178),
                 fg: Rgba(28, 28, 30, 255),
                 fg_muted: Rgba(28, 28, 30, 148),
                 fg_dim: Rgba(28, 28, 30, 154),
@@ -445,7 +445,7 @@ pub fn render(buf: &mut [u8], state: &RenderState<'_>, fonts: &Fonts) {
         );
     } else {
         let clip_top = list_top;
-        let clip_bot = footer_y;
+        let clip_bot = footer_y - 1;
         let open_w = measure_text(&font_reg, "Open", 12.5);
         let open_x = (cxi + cwi - 16) as f32 - open_w;
 

@@ -209,10 +209,11 @@ pub fn run() {
             && let Ok(mut st) = mtx.lock()
         {
             st.next_id += 1;
+            let nid = st.next_id;
             st.history.insert(
                 0,
                 ClosedApp {
-                    id: format!("{now}-{}", st.next_id),
+                    id: format!("{now}-{nid}"),
                     app_name: name.clone(),
                     window_title: name.clone(),
                     wm_class: name.clone(),
@@ -270,6 +271,7 @@ pub fn run() {
                 closed_at: h.closed_at,
             })
             .collect();
+        let mut buf = std::mem::take(&mut st.buf);
         let rs = RenderState {
             width: 306,
             height: 394,
@@ -283,7 +285,8 @@ pub fn run() {
             shortcut: &st.settings.shortcut,
             hover: &HitTarget::None,
         };
-        render::render(&mut st.buf, &rs, &fonts);
+        render::render(&mut buf, &rs, &fonts);
+        st.buf = buf;
         let _ = (NSBitmapImageRep::class(), NSImage::class(), NSImageView::class());
     }
 

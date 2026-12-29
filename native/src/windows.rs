@@ -335,19 +335,21 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_TIMER if wparam == TIMER_POLL_ID => {
             if let Ok(mut st) = mtx.lock() {
                 let next = scan_windows();
+                let prev = std::mem::replace(&mut st.active_map, next);
                 let now = now_unix();
                 let mut dirty = false;
-                for (k, entry) in &st.active_map {
-                    if !next.contains_key(k) {
+                for (k, entry) in &prev {
+                    if !st.active_map.contains_key(k) {
                         let dup = st.history.iter().take(6).any(|h| {
                             h.app_name.eq_ignore_ascii_case(&entry.app_name) && now.saturating_sub(h.closed_at) <= 3
                         });
                         if !dup {
                             st.next_id += 1;
+                            let nid = st.next_id;
                             st.history.insert(
                                 0,
                                 ClosedApp {
-                                    id: format!("{now}-{}", st.next_id),
+                                    id: format!("{now}-{nid}"),
                                     app_name: entry.app_name.clone(),
                                     window_title: entry.title.clone(),
                                     wm_class: entry.app_name.clone(),
@@ -369,7 +371,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         }
                     }
                 }
-                st.active_map = next;
                 if dirty {
                     let _ = save_history(&st.history);
                     if st.visible {

@@ -6,6 +6,7 @@ mod tracker;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -21,8 +22,8 @@ use storage::{
     sync_autostart,
 };
 use tracker::{
-    ActiveWindow, DisplayBackend, build_external_closed_window, is_ignored, poll_proc_apps,
-    poll_windows,
+    ActiveWindow, DisplayBackend, ProcCache, build_external_closed_window, is_ignored,
+    poll_proc_apps, poll_windows,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,7 +53,7 @@ struct InnerState {
     proc_map: HashMap<String, ActiveWindow>,
     settings: AppSettings,
     backend: DisplayBackend,
-    desktop_index: DesktopIndex,
+    desktop_index: Arc<DesktopIndex>,
     shortcut_error: Option<String>,
     next_id: u64,
 }
@@ -92,36 +93,70 @@ fn now_unix() -> u64 {
 }
 
 fn toggle_popup(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else {
-        return;
-    };
-    let visible = win.is_visible().unwrap_or(false);
-    if visible {
-        let _ = win.hide();
-    } else {
-        let _ = win.set_skip_taskbar(true);
-        let _ = win.center();
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
-        let _ = app.emit("popup-shown", ());
-    }
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(win) = app_handle.get_webview_window("main") else {
+            return;
+        };
+        let visible = win.is_visible().unwrap_or(false);
+        let minimized = win.is_minimized().unwrap_or(false);
+        if visible && !minimized {
+            let _ = win.hide();
+        } else {
+            let _ = win.set_skip_taskbar(true);
+            let _ = win.unminimize();
+            let _ = win.center();
+            let _ = win.show();
+            let _ = win.set_focus();
+            let _ = app_handle.emit("popup-shown", ());
+        }
+    });
 }
 
 fn socket_path() -> PathBuf {
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
         return PathBuf::from(dir).join("again.sock");
     }
-    let uid = std::env::var("UID").unwrap_or_else(|_| "0".to_string());
-    PathBuf::from(format!("/tmp/again-{uid}.sock"))
+    PathBuf::from(format!("/tmp/again-{}.sock", tracker::current_uid()))
+}
+
+fn lock_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return PathBuf::from(dir).join("again.lock");
+    }
+    PathBuf::from(format!("/tmp/again-{}.lock", tracker::current_uid()))
+}
+
+/// Holds an exclusive advisory flock for the lifetime of the running instance so
+/// rapid double-presses of the global shortcut never spawn duplicate WebKit processes.
+fn acquire_instance_lock() -> Option<std::fs::File> {
+    const LOCK_EX: i32 = 2;
+    const LOCK_NB: i32 = 4;
+    unsafe extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(lock_path())
+        .ok()?;
+    let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) };
+    if rc == 0 { Some(file) } else { None }
 }
 
 fn try_send_toggle() -> bool {
     let path = socket_path();
-    if let Ok(mut stream) = UnixStream::connect(&path) {
-        let _ = stream.write_all(b"toggle\n");
-        let _ = stream.flush();
-        return true;
+    for attempt in 0..3 {
+        if let Ok(mut stream) = UnixStream::connect(&path) {
+            let _ = stream.write_all(b"toggle\n");
+            let _ = stream.flush();
+            return true;
+        }
+        if attempt < 2 {
+            std::thread::sleep(Duration::from_millis(60));
+        }
     }
     false
 }
@@ -155,9 +190,6 @@ fn record_closed_window(guard: &mut InnerState, win: ActiveWindow, now: u64) -> 
         return false;
     }
     guard.next_id = guard.next_id.saturating_add(1);
-    let icon_data_url = guard
-        .desktop_index
-        .resolve_icon_data_url(win.icon_name.as_deref(), &win.wm_class);
     let entry = ClosedApp {
         id: format!("{now}-{}", guard.next_id),
         app_name: win.app_name,
@@ -167,7 +199,7 @@ fn record_closed_window(guard: &mut InnerState, win: ActiveWindow, now: u64) -> 
         command: win.command,
         category: win.category,
         icon_name: win.icon_name,
-        icon_data_url,
+        icon_data_url: None,
         closed_at: now,
         pinned: false,
         reopen_count: 0,
@@ -523,10 +555,17 @@ fn enforce_max_history(history: &mut Vec<ClosedApp>, max: usize) {
     }
 }
 
-fn spawn_tracker(app: AppHandle, state: SharedState) {
+fn spawn_tracker(
+    app: AppHandle,
+    state: SharedState,
+    desktop_index: Arc<DesktopIndex>,
+    mut proc_cache: ProcCache,
+) {
     std::thread::spawn(move || {
+        let mut tick: u64 = 0;
         loop {
-            std::thread::sleep(Duration::from_millis(750));
+            std::thread::sleep(Duration::from_millis(1500));
+            tick = tick.wrapping_add(1);
 
             let (backend, tracking, ignore_apps, prev_map, prev_proc) = {
                 let Ok(guard) = state.0.lock() else {
@@ -547,14 +586,13 @@ fn spawn_tracker(app: AppHandle, state: SharedState) {
                 continue;
             }
 
-            let (win_res, proc_res) = {
-                let Ok(guard) = state.0.lock() else {
-                    continue;
-                };
-                (
-                    poll_windows(backend, &prev_map, &guard.desktop_index, &ignore_apps),
-                    poll_proc_apps(&prev_proc, &guard.desktop_index, &ignore_apps),
-                )
+            // Poll /proc (cached by PID + ctime) outside the state mutex every 1.5s;
+            // poll X11/compositor windows every 3s to avoid unnecessary xprop spawns.
+            let proc_res = poll_proc_apps(&prev_proc, &mut proc_cache, &desktop_index, &ignore_apps);
+            let win_res = if tick.is_multiple_of(2) {
+                poll_windows(backend, &prev_map, &desktop_index, &ignore_apps)
+            } else {
+                None
             };
 
             let (next_proc, closed_proc) = proc_res;
@@ -600,22 +638,39 @@ fn spawn_tracker(app: AppHandle, state: SharedState) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let start_hidden = std::env::args().any(|a| a == "--hidden");
+    let want_toggle = std::env::args().any(|a| a == "--toggle");
+    if want_toggle && try_send_toggle() {
+        return;
+    }
+
+    let Some(_instance_lock) = acquire_instance_lock() else {
+        // Another instance is starting or already running; retry sending toggle briefly.
+        if want_toggle {
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(80));
+                if try_send_toggle() {
+                    break;
+                }
+            }
+        }
+        return;
+    };
+
     let settings = load_settings();
     let mut history = load_history();
     let backend = DisplayBackend::detect();
-    let mut desktop_index = DesktopIndex::load();
+    let desktop_index = Arc::new(DesktopIndex::load());
 
-    // Hydrate real PC icons for any persisted history entries missing icon_data_url
+    // Strip unused base64 icon payloads from persisted history to keep JSON & IPC tiny.
+    let mut stripped_icons = false;
     for item in &mut history {
-        if item.icon_data_url.is_none() {
-            let icon_hint = item.icon_name.clone().or_else(|| {
-                desktop_index
-                    .lookup(&item.wm_class, item.desktop_id.as_deref())
-                    .and_then(|e| e.icon_name.clone())
-            });
-            item.icon_data_url =
-                desktop_index.resolve_icon_data_url(icon_hint.as_deref(), &item.wm_class);
+        if item.icon_data_url.take().is_some() {
+            stripped_icons = true;
         }
+    }
+    if stripped_icons {
+        let _ = save_history(&history);
     }
 
     // Perform initial baseline scans so ALL currently open apps (Wayland + X11) are tracked immediately
@@ -627,14 +682,15 @@ pub fn run() {
     )
     .map(|(m, _)| m)
     .unwrap_or_default();
-    let (proc_map, _) = poll_proc_apps(&HashMap::new(), &desktop_index, &settings.ignore_apps);
+    let mut proc_cache = ProcCache::default();
+    let (proc_map, _) = poll_proc_apps(
+        &HashMap::new(),
+        &mut proc_cache,
+        &desktop_index,
+        &settings.ignore_apps,
+    );
 
-    let start_hidden = std::env::args().any(|a| a == "--hidden");
-    let want_toggle = std::env::args().any(|a| a == "--toggle");
-    if want_toggle && try_send_toggle() {
-        return;
-    }
-
+    let tracker_index = Arc::clone(&desktop_index);
     let shared = SharedState(Arc::new(Mutex::new(InnerState {
         history,
         active_map,
@@ -675,7 +731,7 @@ pub fn run() {
             }
 
             spawn_ipc_listener(handle.clone(), setup_state.clone());
-            spawn_tracker(handle, setup_state);
+            spawn_tracker(handle, setup_state, tracker_index, proc_cache);
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -10,7 +10,7 @@ interface PrefsPanelProps {
   onBack: () => void;
 }
 
-const PRESET_SHORTCUTS = ["Super+Shift+T", "Ctrl+Alt+R", "Ctrl+Shift+Y", "Alt+Shift+T"];
+const PRESET_SHORTCUTS = ["Ctrl+Shift+Y", "Super+Shift+T", "Ctrl+Alt+R", "Alt+Shift+T"];
 
 export function PrefsPanel({ settings, shortcutError, onUpdate, onQuit, onBack }: PrefsPanelProps) {
   const [newIgnore, setNewIgnore] = useState("");

@@ -7,7 +7,7 @@ const DEFAULT_SNAPSHOT: AppSnapshot = {
   history: [],
   active_windows: [],
   settings: {
-    shortcut: "Super+Shift+T",
+    shortcut: "Ctrl+Shift+Y",
     max_history: 50,
     tracking_enabled: true,
     auto_hide_on_reopen: true,

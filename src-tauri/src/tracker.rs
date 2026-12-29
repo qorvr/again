@@ -66,7 +66,7 @@ fn has_bin(name: &str) -> bool {
     std::env::split_paths(&path).any(|dir| dir.join(name).is_file())
 }
 
-fn current_uid() -> u32 {
+pub(crate) fn current_uid() -> u32 {
     unsafe extern "C" {
         fn getuid() -> u32;
     }
@@ -127,17 +127,26 @@ const IGNORED_EXES: &[&str] = &[
     "gsettings",
 ];
 
+/// Cached `/proc` scan result per PID keyed by exact inode ctime so unchanged processes
+/// never re-read `cmdline`/`exe` or re-run `DesktopIndex` lookups.
+#[derive(Default)]
+pub struct ProcCache {
+    entries: HashMap<u32, ((i64, i64), Option<ActiveWindow>)>,
+}
+
 /// Universal `/proc` watcher: tracks every running user GUI application that matches
 /// an installed `.desktop` entry (deb, Snap, Flatpak, or local). Works instantly on
 /// Wayland AND X11 without requiring logout, reboot, or compositor-specific APIs.
 pub fn poll_proc_apps(
     prev: &HashMap<String, ActiveWindow>,
+    cache: &mut ProcCache,
     index: &DesktopIndex,
     ignore_apps: &[String],
 ) -> (HashMap<String, ActiveWindow>, Vec<ActiveWindow>) {
     let my_uid = current_uid();
     let own_pid = std::process::id();
     let mut current: HashMap<String, ActiveWindow> = HashMap::new();
+    let mut live_pids: HashSet<u32> = HashSet::new();
 
     let Ok(entries) = fs::read_dir("/proc") else {
         return (prev.clone(), Vec::new());
@@ -165,66 +174,29 @@ pub fn poll_proc_apps(
         if meta.uid() != my_uid {
             continue;
         }
+        live_pids.insert(pid);
+        let stamp = (meta.ctime(), meta.ctime_nsec());
 
-        let Some(args) = read_proc_command(pid) else {
-            continue;
-        };
-        let joined = args.join(" ").to_lowercase();
-        if HELPER_SUBSTRINGS.iter().any(|s| joined.contains(s)) {
-            continue;
-        }
-
-        let argv0_base = Path::new(&args[0])
-            .file_name()
-            .and_then(|s| s.to_str())
-            .map(str::to_lowercase)
-            .unwrap_or_default();
-        let exe_base = read_proc_exe_name(pid).map(|s| s.to_lowercase());
-
-        if IGNORED_EXES.contains(&argv0_base.as_str()) {
-            continue;
-        }
-        if let Some(ref e) = exe_base
-            && IGNORED_EXES.contains(&e.as_str())
+        let matched_win = if let Some((cached_stamp, cached_win)) = cache.entries.get(&pid)
+            && *cached_stamp == stamp
         {
-            continue;
-        }
-
-        // Try matching against DesktopIndex using exe name, argv0 basename, or snap/flatpak hint
-        let snap_key = extract_snap_or_flatpak_key(&args);
-        let matched = index
-            .lookup(
-                snap_key.as_deref().unwrap_or(""),
-                exe_base.as_deref(),
-            )
-            .or_else(|| index.lookup(&argv0_base, None));
-
-        let Some(desktop) = matched else {
-            continue;
+            cached_win.clone()
+        } else {
+            let resolved = resolve_proc_window(pid, index);
+            cache.entries.insert(pid, (stamp, resolved.clone()));
+            resolved
         };
 
-        let key = format!("proc:{}", desktop.desktop_id.to_lowercase());
-        if current.contains_key(&key) {
+        let Some(win) = matched_win else {
             continue;
-        }
-
-        let win = ActiveWindow {
-            wid: key.clone(),
-            app_name: desktop.name.clone(),
-            window_title: desktop.name.clone(),
-            wm_class: desktop.desktop_id.clone(),
-            desktop_id: Some(desktop.desktop_id.clone()),
-            command: desktop.exec_args.clone(),
-            category: desktop.category.clone(),
-            icon_name: desktop.icon_name.clone(),
-            pid: Some(pid),
         };
-
-        if is_ignored(&win, ignore_apps) {
+        if current.contains_key(&win.wid) || is_ignored(&win, ignore_apps) {
             continue;
         }
-        current.insert(key, win);
+        current.insert(win.wid.clone(), win);
     }
+
+    cache.entries.retain(|pid, _| live_pids.contains(pid));
 
     let closed: Vec<ActiveWindow> = prev
         .iter()
@@ -233,6 +205,49 @@ pub fn poll_proc_apps(
         .collect();
 
     (current, closed)
+}
+
+fn resolve_proc_window(pid: u32, index: &DesktopIndex) -> Option<ActiveWindow> {
+    let args = read_proc_command(pid)?;
+    let joined = args.join(" ").to_lowercase();
+    if HELPER_SUBSTRINGS.iter().any(|s| joined.contains(s)) {
+        return None;
+    }
+
+    let argv0_base = Path::new(&args[0])
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::to_lowercase)
+        .unwrap_or_default();
+    let exe_base = read_proc_exe_name(pid).map(|s| s.to_lowercase());
+
+    if IGNORED_EXES.contains(&argv0_base.as_str()) {
+        return None;
+    }
+    if let Some(ref e) = exe_base
+        && IGNORED_EXES.contains(&e.as_str())
+    {
+        return None;
+    }
+
+    // Try matching against DesktopIndex using exe name, argv0 basename, or snap/flatpak hint
+    let snap_key = extract_snap_or_flatpak_key(&args);
+    let desktop = index
+        .lookup(snap_key.as_deref().unwrap_or(""), exe_base.as_deref())
+        .or_else(|| index.lookup(&argv0_base, None))?;
+
+    let key = format!("proc:{}", desktop.desktop_id.to_lowercase());
+    Some(ActiveWindow {
+        wid: key,
+        app_name: desktop.name.clone(),
+        window_title: desktop.name.clone(),
+        wm_class: desktop.desktop_id.clone(),
+        desktop_id: Some(desktop.desktop_id.clone()),
+        command: desktop.exec_args.clone(),
+        category: desktop.category.clone(),
+        icon_name: desktop.icon_name.clone(),
+        pid: Some(pid),
+    })
 }
 
 fn extract_snap_or_flatpak_key(args: &[String]) -> Option<String> {

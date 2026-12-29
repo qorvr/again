@@ -18,15 +18,52 @@ body,
 }
 
 .notif-stage {
+  --bg: rgba(24, 24, 27, 0.52);
+  --fg: #f2f2f7;
+  --fg-input: #f5f5f7;
+  --fg-muted: rgba(235, 235, 245, 0.62);
+  --fg-dim: rgba(235, 235, 245, 0.58);
+  --fg-action: rgba(235, 235, 245, 0.78);
+  --fg-action-hover: #ffffff;
+  --divider-top: rgba(255, 255, 255, 0.1);
+  --divider-header: rgba(255, 255, 255, 0.22);
+  --divider-row: rgba(255, 255, 255, 0.07);
+  --divider-footer: rgba(255, 255, 255, 0.14);
+  --win-btn-bg: rgba(255, 255, 255, 0.14);
+  --win-btn-bg-hover: rgba(255, 255, 255, 0.22);
+  --win-btn-bg-active: rgba(255, 255, 255, 0.3);
+  --win-btn-fg: #f2f2f7;
+  --scrollbar: rgba(255, 255, 255, 0.22);
+
   width: 100%;
   height: 100%;
   padding: 4px;
   display: flex;
   flex-direction: column;
   background: transparent;
+  color: var(--fg);
 }
 
-/* Pure clean borderless dark rounded card */
+.notif-stage.theme-light {
+  --bg: rgba(245, 245, 247, 0.55);
+  --fg: #1c1c1e;
+  --fg-input: #1c1c1e;
+  --fg-muted: rgba(28, 28, 30, 0.58);
+  --fg-dim: rgba(28, 28, 30, 0.6);
+  --fg-action: rgba(28, 28, 30, 0.75);
+  --fg-action-hover: #000000;
+  --divider-top: rgba(0, 0, 0, 0.1);
+  --divider-header: rgba(0, 0, 0, 0.2);
+  --divider-row: rgba(0, 0, 0, 0.07);
+  --divider-footer: rgba(0, 0, 0, 0.13);
+  --win-btn-bg: rgba(0, 0, 0, 0.09);
+  --win-btn-bg-hover: rgba(0, 0, 0, 0.16);
+  --win-btn-bg-active: rgba(0, 0, 0, 0.24);
+  --win-btn-fg: #1c1c1e;
+  --scrollbar: rgba(0, 0, 0, 0.22);
+}
+
+/* Pure clean borderless transparent rounded card */
 .notif-card {
   width: 100%;
   flex: 1;
@@ -34,9 +71,82 @@ body,
   display: flex;
   flex-direction: column;
   border-radius: 15px;
-  background: #1c1c1e;
+  background: var(--bg);
+  color: var(--fg);
   overflow: hidden;
   border: none;
+}
+
+/* Top title section with centered Again + circular − / × controls */
+.notif-titlebar {
+  position: relative;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  background: transparent;
+  cursor: move;
+}
+
+.notif-titlebar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--divider-top);
+  pointer-events: none;
+}
+
+.notif-titlebar-spacer {
+  width: 52px;
+  flex-shrink: 0;
+}
+
+.notif-titlebar-text {
+  flex: 1;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  pointer-events: none;
+}
+
+.notif-win-btns {
+  width: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.notif-win-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: var(--win-btn-bg);
+  color: var(--win-btn-fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 120ms ease, transform 80ms ease;
+}
+
+.notif-win-btn:hover {
+  background: var(--win-btn-bg-hover);
+}
+
+.notif-win-btn:active {
+  background: var(--win-btn-bg-active);
+  transform: scale(0.93);
 }
 
 .notif-header {
@@ -45,7 +155,7 @@ body,
   align-items: center;
   gap: 8px;
   padding: 10px 10px 10px 12px;
-  background: #1c1c1e;
+  background: transparent;
   border-bottom: none;
   flex-shrink: 0;
   overflow: visible;
@@ -60,7 +170,7 @@ body,
   right: 0;
   bottom: 0;
   height: 1px;
-  background: #424249;
+  background: var(--divider-header);
   pointer-events: none;
 }
 
@@ -77,13 +187,12 @@ body,
   overflow: visible;
 }
 
-.pixel-mascot-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 0;
-  pointer-events: auto;
-  cursor: move;
+.notif-logo-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  display: block;
 }
 
 /* Seamless inline search bar — no pill, no border */
@@ -96,13 +205,13 @@ body,
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 500;
-  color: #f5f5f7;
+  color: var(--fg-input);
   user-select: text;
   padding: 4px 0;
 }
 
 .notif-search-input::placeholder {
-  color: #8e8e93;
+  color: var(--fg-muted);
   font-weight: 400;
 }
 
@@ -116,7 +225,7 @@ body,
   flex-direction: column;
   gap: 0;
   padding: 0;
-  background: #1c1c1e;
+  background: transparent;
 }
 
 .log-list::-webkit-scrollbar {
@@ -128,7 +237,7 @@ body,
 }
 
 .log-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--scrollbar);
   border-radius: 999px;
 }
 
@@ -136,31 +245,41 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px;
-  min-height: 36px;
+  gap: 12px;
+  padding: 12px 16px 12px 12px;
+  min-height: 44px;
   border-radius: 0;
-  background: #1c1c1e;
-  border-bottom: 1px solid #28282c;
+  background: transparent;
+  border-bottom: 1px solid var(--divider-row);
   flex-shrink: 0;
-  transition: background 110ms ease;
 }
 
-.log-row.is-zebra,
 .log-row.is-selected {
-  background: #1c1c1e;
+  background: transparent;
 }
 
-.log-row:hover {
-  background: rgba(255, 255, 255, 0.035);
+.log-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.log-app-num {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fg-dim);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  line-height: 1.25;
 }
 
 .log-app-name {
-  flex: 1;
-  min-width: 0;
   font-size: 13px;
   font-weight: 500;
-  color: #f2f2f7;
+  line-height: 1.25;
+  color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -171,7 +290,7 @@ body,
   border: none;
   border-radius: 0;
   background: transparent;
-  color: #a1a1a8;
+  color: var(--fg-action);
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
@@ -184,7 +303,7 @@ body,
 
 .log-open-btn:hover {
   background: transparent;
-  color: #ffffff;
+  color: var(--fg-action-hover);
 }
 
 .log-open-btn:active {
@@ -198,6 +317,71 @@ body,
   justify-content: center;
   font-size: 12.5px;
   font-weight: 500;
-  color: #8e8e93;
-  background: #1c1c1e;
+  color: var(--fg-muted);
+  background: transparent;
+}
+
+/* Crisp subtle bottom line / footer bar with plain right-aligned actions */
+.notif-footer {
+  flex-shrink: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 12px;
+  border-top: 1px solid var(--divider-footer);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fg-dim);
+}
+
+.notif-footer.is-recording {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.footer-current {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.footer-current strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.footer-action {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-dim);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: color 110ms ease;
+}
+
+.footer-action:hover,
+.footer-action.is-recording {
+  color: var(--fg);
+}
+
+.footer-action.is-recording {
+  font-size: 10.5px;
+}
+
+.footer-dot {
+  color: var(--fg-dim);
+  opacity: 0.65;
+  pointer-events: none;
 }

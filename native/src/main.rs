@@ -1,0 +1,344 @@
+#[path = "../../src-tauri/src/desktop.rs"]
+mod desktop;
+#[path = "../../src-tauri/src/gnome.rs"]
+mod gnome;
+mod render;
+#[path = "../../src-tauri/src/storage.rs"]
+mod storage;
+#[path = "../../src-tauri/src/tracker.rs"]
+mod tracker;
+mod wayland;
+mod xkb;
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Deserialize;
+
+use desktop::DesktopIndex;
+use storage::{ClosedApp, load_history, load_settings, save_history};
+use tracker::{
+    ActiveWindow, DisplayBackend, ProcCache, build_external_closed_window, is_ignored,
+    poll_proc_apps, poll_windows,
+};
+use wayland::{SharedCore, load_theme, run_event_loop};
+
+unsafe extern "C" {
+    fn pipe2(fds: *mut RawFd, flags: i32) -> i32;
+    fn write(fd: RawFd, buf: *const c_void, count: usize) -> isize;
+    fn flock(fd: RawFd, operation: i32) -> i32;
+}
+
+const O_CLOEXEC: i32 = 0o2000000;
+const O_NONBLOCK: i32 = 0o4000;
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn socket_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return PathBuf::from(dir).join("again.sock");
+    }
+    PathBuf::from(format!("/tmp/again-{}.sock", tracker::current_uid()))
+}
+
+fn lock_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return PathBuf::from(dir).join("again.lock");
+    }
+    PathBuf::from(format!("/tmp/again-{}.lock", tracker::current_uid()))
+}
+
+fn acquire_instance_lock() -> Option<std::fs::File> {
+    const LOCK_EX: i32 = 2;
+    const LOCK_NB: i32 = 4;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(lock_path())
+        .ok()?;
+    let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) };
+    if rc == 0 { Some(file) } else { None }
+}
+
+fn try_send_toggle() -> bool {
+    let path = socket_path();
+    for attempt in 0..3 {
+        if let Ok(mut stream) = UnixStream::connect(&path) {
+            let _ = stream.write_all(b"toggle\n");
+            let _ = stream.flush();
+            return true;
+        }
+        if attempt < 2 {
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+    false
+}
+
+fn notify_ui(wakeup_fd: RawFd) {
+    let byte: u8 = 1;
+    unsafe {
+        let _ = write(wakeup_fd, &byte as *const u8 as *const c_void, 1);
+    }
+}
+
+#[derive(Deserialize)]
+struct ClosedWindowEvent {
+    event: String,
+    #[serde(default)]
+    wm_class: String,
+    #[serde(default)]
+    app_id: String,
+    #[serde(default)]
+    title: String,
+    pid: Option<u32>,
+}
+
+fn record_closed_window(
+    core: &mut SharedCore,
+    win: ActiveWindow,
+    now: u64,
+    next_id: &mut u64,
+) -> bool {
+    if win.command.is_empty() && win.desktop_id.is_none() {
+        return false;
+    }
+    if win.pid == Some(std::process::id()) || is_ignored(&win, &core.settings.ignore_apps) {
+        return false;
+    }
+    let duplicate = core.history.iter().take(6).any(|h| {
+        let same_app = (h.desktop_id.is_some() && h.desktop_id == win.desktop_id)
+            || (!h.wm_class.is_empty() && h.wm_class.eq_ignore_ascii_case(&win.wm_class))
+            || h.app_name.eq_ignore_ascii_case(&win.app_name);
+        same_app && now.saturating_sub(h.closed_at) <= 3
+    });
+    if duplicate {
+        return false;
+    }
+    *next_id = next_id.saturating_add(1);
+    let entry = ClosedApp {
+        id: format!("{now}-{next_id}"),
+        app_name: win.app_name,
+        window_title: win.window_title,
+        wm_class: win.wm_class,
+        desktop_id: win.desktop_id,
+        command: win.command,
+        category: win.category,
+        icon_name: win.icon_name,
+        icon_data_url: None,
+        closed_at: now,
+        pinned: false,
+        reopen_count: 0,
+    };
+    core.history.insert(0, entry);
+    core.history.sort_by(|a, b| {
+        b.pinned
+            .cmp(&a.pinned)
+            .then_with(|| b.closed_at.cmp(&a.closed_at))
+    });
+    let pinned_count = core.history.iter().filter(|h| h.pinned).count();
+    let keep = pinned_count.max(core.settings.max_history);
+    if core.history.len() > keep {
+        core.history.truncate(keep);
+    }
+    true
+}
+
+fn main() {
+    let start_hidden = std::env::args().any(|a| a == "--hidden");
+    let want_toggle = std::env::args().any(|a| a == "--toggle");
+    if want_toggle && try_send_toggle() {
+        return;
+    }
+
+    let Some(_instance_lock) = acquire_instance_lock() else {
+        if want_toggle {
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(60));
+                if try_send_toggle() {
+                    break;
+                }
+            }
+        }
+        return;
+    };
+
+    let settings = load_settings();
+    let mut history = load_history();
+    let mut stripped = false;
+    for item in &mut history {
+        if item.icon_data_url.take().is_some() {
+            stripped = true;
+        }
+    }
+    if stripped {
+        let _ = save_history(&history);
+    }
+
+    if gnome::is_gnome_session() {
+        let _ = gnome::sync_gnome_keybinding(&settings.shortcut);
+    }
+
+    let backend = DisplayBackend::detect();
+    let desktop_index = Arc::new(DesktopIndex::load());
+    let mut proc_cache = ProcCache::default();
+    let active_map = poll_windows(backend, &HashMap::new(), &desktop_index, &settings.ignore_apps)
+        .map(|(m, _)| m)
+        .unwrap_or_default();
+    let (proc_map, _) = poll_proc_apps(
+        &HashMap::new(),
+        &mut proc_cache,
+        &desktop_index,
+        &settings.ignore_apps,
+    );
+
+    let mut fds = [0 as RawFd; 2];
+    if unsafe { pipe2(fds.as_mut_ptr(), O_CLOEXEC | O_NONBLOCK) } != 0 {
+        panic!("pipe2 failed");
+    }
+    let wakeup_r = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+    let wakeup_w = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+    let wake_fd_ipc = wakeup_w.as_raw_fd();
+    let wake_fd_trk = wakeup_w.as_raw_fd();
+
+    let next_id = Arc::new(Mutex::new(0u64));
+    let core = Arc::new(Mutex::new(SharedCore {
+        history,
+        settings: settings.clone(),
+        theme: load_theme(),
+        toggle_requested: false,
+        data_dirty: false,
+        start_visible: !start_hidden,
+    }));
+
+    // Unix socket IPC thread (toggle + GNOME extension closed events)
+    {
+        let core_ipc = Arc::clone(&core);
+        let idx_ipc = Arc::clone(&desktop_index);
+        let next_ipc = Arc::clone(&next_id);
+        let path = socket_path();
+        let _ = std::fs::remove_file(&path);
+        if let Ok(listener) = UnixListener::bind(&path) {
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else {
+                        continue;
+                    };
+                    let mut buf = [0u8; 4096];
+                    if let Ok(n) = stream.read(&mut buf) {
+                        let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+                        if msg == "toggle" {
+                            if let Ok(mut c) = core_ipc.lock() {
+                                c.toggle_requested = true;
+                            }
+                            notify_ui(wake_fd_ipc);
+                        } else if msg.starts_with('{')
+                            && let Ok(ev) = serde_json::from_str::<ClosedWindowEvent>(&msg)
+                            && ev.event == "closed"
+                        {
+                            let win = build_external_closed_window(
+                                ev.wm_class,
+                                ev.app_id,
+                                ev.title,
+                                ev.pid,
+                                &idx_ipc,
+                            );
+                            let mut dirty = false;
+                            if let (Ok(mut c), Ok(mut nid)) = (core_ipc.lock(), next_ipc.lock())
+                                && c.settings.tracking_enabled
+                                && record_closed_window(&mut c, win, now_unix(), &mut nid)
+                            {
+                                let _ = save_history(&c.history);
+                                c.data_dirty = true;
+                                dirty = true;
+                            }
+                            if dirty {
+                                notify_ui(wake_fd_ipc);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    // Background cached /proc + window tracker thread
+    {
+        let core_trk = Arc::clone(&core);
+        let idx_trk = Arc::clone(&desktop_index);
+        let next_trk = Arc::clone(&next_id);
+        std::thread::spawn(move || {
+            let mut prev_map = active_map;
+            let mut prev_proc = proc_map;
+            let mut tick: u64 = 0;
+            loop {
+                std::thread::sleep(Duration::from_millis(1500));
+                tick = tick.wrapping_add(1);
+
+                let (tracking, ignore_apps) = {
+                    let Ok(c) = core_trk.lock() else {
+                        continue;
+                    };
+                    (c.settings.tracking_enabled, c.settings.ignore_apps.clone())
+                };
+                if !tracking {
+                    continue;
+                }
+
+                let (next_proc, closed_proc) =
+                    poll_proc_apps(&prev_proc, &mut proc_cache, &idx_trk, &ignore_apps);
+                prev_proc = next_proc;
+
+                let closed_wins = if tick.is_multiple_of(2) {
+                    if let Some((nm, cw)) = poll_windows(backend, &prev_map, &idx_trk, &ignore_apps)
+                    {
+                        prev_map = nm;
+                        cw
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    Vec::new()
+                };
+
+                if closed_proc.is_empty() && closed_wins.is_empty() {
+                    continue;
+                }
+                let mut dirty = false;
+                if let (Ok(mut c), Ok(mut nid)) = (core_trk.lock(), next_trk.lock()) {
+                    let now = now_unix();
+                    for win in closed_proc.into_iter().chain(closed_wins) {
+                        if record_closed_window(&mut c, win, now, &mut nid) {
+                            dirty = true;
+                        }
+                    }
+                    if dirty {
+                        let _ = save_history(&c.history);
+                        c.data_dirty = true;
+                    }
+                }
+                if dirty {
+                    notify_ui(wake_fd_trk);
+                }
+            }
+        });
+    }
+
+    let _keep_wakeup_w = wakeup_w;
+    run_event_loop(core, wakeup_r);
+}

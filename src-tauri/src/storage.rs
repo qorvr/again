@@ -37,7 +37,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            shortcut: "Super+Shift+T".to_string(),
+            shortcut: "Ctrl+Shift+Y".to_string(),
             max_history: 50,
             tracking_enabled: true,
             auto_hide_on_reopen: true,

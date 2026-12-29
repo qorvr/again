@@ -11,7 +11,7 @@ Built as a compiled native Linux client with **Tauri v2 (Rust)** and **React + T
   - X11 / Hyprland / Sway window watcher with deduplication.
 - **Minimal Dark Popup** — uniform `#1c1c1e` card, hovering pixel mascot, seamless inline search bar, flat text rows with soft hairline dividers, and plain **`Open`** actions.
 - **Real Desktop Icon Resolution** — resolves `.desktop` `Icon=` entries from system icon themes (with a default fallback icon when none is found).
-- **Stealth Background Mode** — no dock/taskbar or top-bar tray icon; toggle anytime with **`Super+Shift+T`** (`--toggle` Unix-socket IPC + GNOME custom keybinding sync) and press **`Esc`** to hide.
+- **Stealth Background Mode** — no dock/taskbar or top-bar tray icon; toggle anytime with **`Ctrl+Shift+Y`** (`--toggle` Unix-socket IPC + GNOME custom keybinding sync) and press **`Esc`** to hide.
 
 ## Display Server Support
 - **X11** (`xprop` + `/proc`)

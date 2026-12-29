@@ -1,6 +1,7 @@
 use std::process::Command;
 
-const KEYBINDING_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/again/";
+const KEYBINDING_PREFIX: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/";
+const KEYBINDING_NAME: &str = "Again (Toggle Popup)";
 const MEDIA_KEYS_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const CUSTOM_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
 
@@ -70,6 +71,28 @@ fn has_gsettings() -> bool {
     std::env::split_paths(&path).any(|dir| dir.join("gsettings").is_file())
 }
 
+fn find_or_allocate_path(paths: &[String], cmd: &str) -> String {
+    for path in paths {
+        let target = format!("{CUSTOM_SCHEMA}:{path}");
+        let existing_cmd = get_gsettings(&target, "command").unwrap_or_default();
+        let existing_name = get_gsettings(&target, "name").unwrap_or_default();
+        if existing_cmd == cmd
+            || existing_cmd.contains("again --toggle")
+            || existing_name == KEYBINDING_NAME
+        {
+            return path.clone();
+        }
+    }
+    let mut idx = 0usize;
+    loop {
+        let candidate = format!("{KEYBINDING_PREFIX}custom{idx}/");
+        if !paths.iter().any(|p| p == &candidate) {
+            return candidate;
+        }
+        idx += 1;
+    }
+}
+
 /// Register or update Again's custom global keybinding in GNOME Settings Daemon.
 /// This makes global shortcuts work over Wayland-native apps where X11 XGrabKey cannot.
 pub fn sync_gnome_keybinding(shortcut: &str) -> Result<(), String> {
@@ -81,11 +104,6 @@ pub fn sync_gnome_keybinding(shortcut: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let cmd = format!("{} --toggle", exe.to_string_lossy());
 
-    let target = format!("{CUSTOM_SCHEMA}:{KEYBINDING_PATH}");
-    run_gsettings(&["set", &target, "name", "Again (Toggle Popup)"])?;
-    run_gsettings(&["set", &target, "command", &cmd])?;
-    run_gsettings(&["set", &target, "binding", &binding])?;
-
     let current_out = Command::new("gsettings")
         .args(["get", MEDIA_KEYS_SCHEMA, "custom-keybindings"])
         .output()
@@ -95,8 +113,15 @@ pub fn sync_gnome_keybinding(shortcut: &str) -> Result<(), String> {
     }
     let current_raw = String::from_utf8_lossy(&current_out.stdout);
     let mut paths = parse_gvariant_list(&current_raw);
-    if !paths.iter().any(|p| p == KEYBINDING_PATH) {
-        paths.push(KEYBINDING_PATH.to_string());
+    let keybinding_path = find_or_allocate_path(&paths, &cmd);
+
+    let target = format!("{CUSTOM_SCHEMA}:{keybinding_path}");
+    run_gsettings(&["set", &target, "name", KEYBINDING_NAME])?;
+    run_gsettings(&["set", &target, "command", &cmd])?;
+    run_gsettings(&["set", &target, "binding", &binding])?;
+
+    if !paths.iter().any(|p| p == &keybinding_path) {
+        paths.push(keybinding_path);
         let formatted = format!(
             "[{}]",
             paths
@@ -108,6 +133,18 @@ pub fn sync_gnome_keybinding(shortcut: &str) -> Result<(), String> {
         run_gsettings(&["set", MEDIA_KEYS_SCHEMA, "custom-keybindings", &formatted])?;
     }
     Ok(())
+}
+
+fn get_gsettings(schema: &str, key: &str) -> Option<String> {
+    let out = Command::new("gsettings")
+        .args(["get", schema, key])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Some(raw.trim_matches('\'').to_string())
 }
 
 fn run_gsettings(args: &[&str]) -> Result<(), String> {
@@ -149,6 +186,7 @@ mod tests {
 
     #[test]
     fn converts_shortcuts_to_gnome_format() {
+        assert_eq!(to_gnome_binding("Ctrl+Shift+Y").as_deref(), Some("<Control><Shift>y"));
         assert_eq!(to_gnome_binding("Super+Shift+T").as_deref(), Some("<Super><Shift>t"));
         assert_eq!(to_gnome_binding("Ctrl+Alt+Space").as_deref(), Some("<Control><Alt>space"));
         assert_eq!(to_gnome_binding("Ctrl+Shift+F2").as_deref(), Some("<Control><Shift>F2"));

@@ -153,6 +153,7 @@ pub enum HitTarget {
 #[derive(Clone)]
 pub struct UiRow {
     pub app_name: String,
+    pub closed_at: u64,
 }
 
 pub struct RenderState<'a> {
@@ -162,6 +163,7 @@ pub struct RenderState<'a> {
     pub search: &'a str,
     pub search_focused: bool,
     pub rows: &'a [UiRow],
+    pub now_unix: u64,
     pub scroll_y: i32,
     pub recording_key: bool,
     pub shortcut: &'a str,
@@ -470,7 +472,7 @@ pub fn render(buf: &mut [u8], state: &RenderState<'_>, fonts: &Fonts) {
                 clip_top,
                 clip_bot,
             );
-            draw_text_clipped(
+            let name_w = draw_text_clipped(
                 buf,
                 w,
                 h,
@@ -480,6 +482,21 @@ pub fn render(buf: &mut [u8], state: &RenderState<'_>, fonts: &Fonts) {
                 (cxi + 12) as f32 + num_w + 6.0,
                 base_y,
                 pal.fg,
+                open_x as i32 - 10,
+                clip_top,
+                clip_bot,
+            );
+            let ago = format!(" ({})", format_ago(state.now_unix, row.closed_at));
+            draw_text_clipped(
+                buf,
+                w,
+                h,
+                &font_reg,
+                &ago,
+                11.5,
+                (cxi + 12) as f32 + num_w + 6.0 + name_w,
+                base_y,
+                pal.fg_muted,
                 open_x as i32 - 10,
                 clip_top,
                 clip_bot,
@@ -736,6 +753,19 @@ fn draw_mascot(buf: &mut [u8], w: usize, h: usize, ox: i32, oy: i32) {
                 blend_pixel(buf, w, h, ox + sx as i32, oy + sy as i32, col, 1.0);
             }
         }
+    }
+}
+
+fn format_ago(now: u64, closed_at: u64) -> String {
+    let diff = now.saturating_sub(closed_at);
+    if diff < 60 {
+        format!("{diff}s ago")
+    } else if diff < 3600 {
+        format!("{}m ago", diff / 60)
+    } else if diff < 86_400 {
+        format!("{}h ago", diff / 3600)
+    } else {
+        format!("{}d ago", diff / 86_400)
     }
 }
 

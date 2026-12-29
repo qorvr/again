@@ -2,7 +2,14 @@ use std::ffi::c_void;
 use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::ptr;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
 
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
@@ -405,6 +412,7 @@ impl App {
                         h.id.clone(),
                         UiRow {
                             app_name: h.app_name.clone(),
+                            closed_at: h.closed_at,
                         },
                     )
                 })
@@ -493,13 +501,7 @@ impl App {
             return;
         };
 
-        let ui_rows: Vec<UiRow> = self
-            .cached_rows
-            .iter()
-            .map(|(_, r)| UiRow {
-                app_name: r.app_name.clone(),
-            })
-            .collect();
+        let ui_rows: Vec<UiRow> = self.cached_rows.iter().map(|(_, r)| r.clone()).collect();
         let rs = RenderState {
             width: win.width,
             height: win.height,
@@ -507,6 +509,7 @@ impl App {
             search: &self.search,
             search_focused: self.search_focused,
             rows: &ui_rows,
+            now_unix: now_unix(),
             scroll_y: self.scroll_y,
             recording_key: self.recording_key,
             shortcut: &self.last_shortcut,
@@ -593,13 +596,7 @@ impl App {
         let Some(ref win) = self.window else {
             return HitTarget::None;
         };
-        let ui_rows: Vec<UiRow> = self
-            .cached_rows
-            .iter()
-            .map(|(_, r)| UiRow {
-                app_name: r.app_name.clone(),
-            })
-            .collect();
+        let ui_rows: Vec<UiRow> = self.cached_rows.iter().map(|(_, r)| r.clone()).collect();
         let rs = RenderState {
             width: win.width,
             height: win.height,
@@ -607,6 +604,7 @@ impl App {
             search: &self.search,
             search_focused: self.search_focused,
             rows: &ui_rows,
+            now_unix: now_unix(),
             scroll_y: self.scroll_y,
             recording_key: self.recording_key,
             shortcut: &self.last_shortcut,
@@ -1010,8 +1008,14 @@ pub fn run_event_loop(core: Arc<Mutex<SharedCore>>, wakeup_r: OwnedFd) {
                     revents: 0,
                 },
             ];
-            let rc = unsafe { poll(fds.as_mut_ptr(), fds.len(), -1) };
-            if rc > 0 && (fds[0].revents & POLLIN) != 0 {
+            let timeout_ms = if app.window.is_some() { 1000 } else { -1 };
+            let rc = unsafe { poll(fds.as_mut_ptr(), fds.len(), timeout_ms) };
+            if rc == 0 {
+                drop(guard);
+                if let Some(ref mut win) = app.window {
+                    win.needs_redraw = true;
+                }
+            } else if rc > 0 && (fds[0].revents & POLLIN) != 0 {
                 let _ = guard.read();
             } else {
                 drop(guard);

@@ -108,19 +108,40 @@ impl Drop for ShmBuffer {
     }
 }
 
-struct CursorSurface {
-    surface: wl_surface::WlSurface,
-    _shm_buf: ShmBuffer,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CursorKind {
+    Arrow,
+    Hand,
+    Text,
+    ResizeH,
+    ResizeV,
+    ResizeNwse,
+    ResizeNesw,
 }
 
-impl CursorSurface {
-    fn create(comp: &wl_compositor::WlCompositor, shm: &wl_shm::WlShm, qh: &QueueHandle<App>) -> Option<Self> {
-        const S: i32 = 16;
-        let mut shm_buf = ShmBuffer::create(shm, qh, S, S)?;
-        let data = shm_buf.as_mut_slice();
-        data.fill(0);
-        // Classic crisp 16x16 arrow cursor ('.' = transparent, 'B' = dark outline, 'W' = white fill)
-        const MASK: [&str; 16] = [
+impl CursorKind {
+    fn from_hit(hit: &HitTarget) -> Self {
+        match hit {
+            HitTarget::MinimizeBtn
+            | HitTarget::CloseBtn
+            | HitTarget::OpenBtn(_)
+            | HitTarget::FooterKey
+            | HitTarget::FooterTheme
+            | HitTarget::FooterCancelRecord => Self::Hand,
+            HitTarget::SearchBox => Self::Text,
+            HitTarget::Resize(m) => match m {
+                1 | 2 => Self::ResizeV,
+                4 | 8 => Self::ResizeH,
+                5 | 10 => Self::ResizeNwse,
+                6 | 9 => Self::ResizeNesw,
+                _ => Self::Arrow,
+            },
+            _ => Self::Arrow,
+        }
+    }
+
+    fn spec(self) -> (&'static [&'static str], i32, i32) {
+        const ARROW: &[&str] = &[
             "B...............",
             "BB..............",
             "BWB.............",
@@ -138,12 +159,151 @@ impl CursorSurface {
             ".....BWWB.......",
             "......BB........",
         ];
-        for (y, row) in MASK.iter().enumerate() {
+        const HAND: &[&str] = &[
+            ".....BB.........",
+            "....BWWB........",
+            "....BWWB........",
+            "....BWWB........",
+            "....BWWBBB......",
+            "....BWWBWWBBB...",
+            ".BB.BWWBWWBWWB..",
+            "BWWBBWWBWWBWWB..",
+            "BWWWBWWWWWWWWB..",
+            ".BWWWWWWWWWWWB..",
+            "..BWWWWWWWWWWB..",
+            "..BWWWWWWWWWB...",
+            "...BWWWWWWWWB...",
+            "...BWWWWWWWB....",
+            "....BWWWWWWB....",
+            "....BBBBBBBB....",
+        ];
+        const TEXT: &[&str] = &[
+            ".....BB.BB......",
+            "......BWB.......",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            ".......B........",
+            "......BWB.......",
+            ".....BB.BB......",
+        ];
+        const RESIZE_H: &[&str] = &[
+            "................",
+            "................",
+            "................",
+            "................",
+            "....B......B....",
+            "...BB......BB...",
+            "..BWB......BWB..",
+            ".BWWBBBBBBBBWWB.",
+            "BWWWWWWWWWWWWWWB",
+            ".BWWBBBBBBBBWWB.",
+            "..BWB......BWB..",
+            "...BB......BB...",
+            "....B......B....",
+            "................",
+            "................",
+            "................",
+        ];
+        const RESIZE_V: &[&str] = &[
+            ".......BB.......",
+            "......BWWB......",
+            ".....BWWWWB.....",
+            "....BWWWWWWB....",
+            "....BBBWBBBB....",
+            "......BWB.......",
+            "......BWB.......",
+            "......BWB.......",
+            "......BWB.......",
+            "......BWB.......",
+            "......BWB.......",
+            "....BBBWBBBB....",
+            "....BWWWWWWB....",
+            ".....BWWWWB.....",
+            "......BWWB......",
+            ".......BB.......",
+        ];
+        const RESIZE_NWSE: &[&str] = &[
+            "................",
+            ".BBBBBB.........",
+            ".BWWWWB.........",
+            ".BWWBB..........",
+            ".BWBWB..........",
+            ".BWB.WB.........",
+            ".BB..BWB........",
+            "......BWB..BB...",
+            ".......BWB.BWB..",
+            "........BWBWWB..",
+            ".........BBWWB..",
+            ".........BWWWB..",
+            ".........BWWWB..",
+            ".........BBBBB..",
+            "................",
+            "................",
+        ];
+        const RESIZE_NESW: &[&str] = &[
+            "................",
+            ".........BBBBBB.",
+            ".........BWWWWB.",
+            "..........BBWWB.",
+            "..........BWBWB.",
+            ".........BW.BWB.",
+            "........BWB..BB.",
+            "...BB..BWB......",
+            "..BWB.BWB.......",
+            "..BWWBWB........",
+            "..BWWBB.........",
+            "..BWWWB.........",
+            "..BWWWB.........",
+            "..BBBBB.........",
+            "................",
+            "................",
+        ];
+        match self {
+            Self::Arrow => (ARROW, 1, 1),
+            Self::Hand => (HAND, 5, 1),
+            Self::Text => (TEXT, 7, 8),
+            Self::ResizeH => (RESIZE_H, 8, 8),
+            Self::ResizeV => (RESIZE_V, 8, 8),
+            Self::ResizeNwse => (RESIZE_NWSE, 8, 8),
+            Self::ResizeNesw => (RESIZE_NESW, 8, 8),
+        }
+    }
+}
+
+struct CursorSurface {
+    kind: CursorKind,
+    hotspot_x: i32,
+    hotspot_y: i32,
+    surface: wl_surface::WlSurface,
+    _shm_buf: ShmBuffer,
+}
+
+impl CursorSurface {
+    fn create(
+        comp: &wl_compositor::WlCompositor,
+        shm: &wl_shm::WlShm,
+        qh: &QueueHandle<App>,
+        kind: CursorKind,
+    ) -> Option<Self> {
+        const S: i32 = 16;
+        let (mask, hx, hy) = kind.spec();
+        let mut shm_buf = ShmBuffer::create(shm, qh, S, S)?;
+        let data = shm_buf.as_mut_slice();
+        data.fill(0);
+        for (y, row) in mask.iter().enumerate() {
             for (x, ch) in row.bytes().enumerate() {
                 let idx = (y * (S as usize) + x) * 4;
                 match ch {
                     b'B' => {
-                        // ARGB8888 little-endian BGRA premultiplied dark outline
                         data[idx] = 24;
                         data[idx + 1] = 24;
                         data[idx + 2] = 24;
@@ -163,7 +323,13 @@ impl CursorSurface {
         surface.attach(Some(&shm_buf.buffer), 0, 0);
         surface.damage_buffer(0, 0, S, S);
         surface.commit();
-        Some(Self { surface, _shm_buf: shm_buf })
+        Some(Self {
+            kind,
+            hotspot_x: hx,
+            hotspot_y: hy,
+            surface,
+            _shm_buf: shm_buf,
+        })
     }
 }
 
@@ -202,6 +368,7 @@ struct App {
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     cursor: Option<CursorSurface>,
+    last_pointer_serial: u32,
     xkb: Option<Xkb>,
     window: Option<Window>,
     fonts: Option<Fonts>,
@@ -262,7 +429,7 @@ impl App {
         if self.fonts.is_none() {
             self.fonts = Fonts::load();
         }
-        self.search_focused = true;
+        self.search_focused = false;
         self.recording_key = false;
         self.hover = HitTarget::None;
         self.scroll_y = 0;
@@ -405,6 +572,20 @@ impl App {
         save_theme(self.theme);
         if let Some(ref mut win) = self.window {
             win.needs_redraw = true;
+        }
+    }
+
+    fn update_cursor(&mut self, pointer: &wl_pointer::WlPointer, qh: &QueueHandle<Self>, hit: &HitTarget) {
+        let want = CursorKind::from_hit(hit);
+        let need_create = match &self.cursor {
+            Some(c) => c.kind != want,
+            None => true,
+        };
+        if need_create && let (Some(comp), Some(shm)) = (&self.compositor, &self.shm) {
+            self.cursor = CursorSurface::create(comp, shm, qh, want);
+        }
+        if let Some(ref cur) = self.cursor {
+            pointer.set_cursor(self.last_pointer_serial, Some(&cur.surface), cur.hotspot_x, cur.hotspot_y);
         }
     }
 
@@ -563,17 +744,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
     fn event(state: &mut Self, pointer: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
         match event {
             wl_pointer::Event::Enter { serial, surface_x, surface_y, .. } => {
-                if state.cursor.is_none()
-                    && let (Some(comp), Some(shm)) = (&state.compositor, &state.shm)
-                {
-                    state.cursor = CursorSurface::create(comp, shm, qh);
-                }
-                if let Some(ref cur) = state.cursor {
-                    pointer.set_cursor(serial, Some(&cur.surface), 1, 1);
-                }
+                state.last_pointer_serial = serial;
                 state.ptr_x = surface_x;
                 state.ptr_y = surface_y;
                 let next = state.current_hit(surface_x, surface_y);
+                state.update_cursor(pointer, qh, &next);
                 if next != state.hover {
                     state.hover = next;
                     if let Some(ref mut win) = state.window {
@@ -586,6 +761,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
                 state.ptr_y = surface_y;
                 let next = state.current_hit(surface_x, surface_y);
                 if next != state.hover {
+                    state.update_cursor(pointer, qh, &next);
                     state.hover = next;
                     if let Some(ref mut win) = state.window {
                         win.needs_redraw = true;
@@ -602,7 +778,31 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
             }
             wl_pointer::Event::Button { serial, button: 272, state: WEnum::Value(wl_pointer::ButtonState::Pressed), .. } => {
                 let target = state.current_hit(state.ptr_x, state.ptr_y);
+                // Clicking anywhere outside the search box exits typing focus.
+                let next_focus = matches!(target, HitTarget::SearchBox);
+                if next_focus != state.search_focused {
+                    state.search_focused = next_focus;
+                    if let Some(ref mut win) = state.window {
+                        win.needs_redraw = true;
+                    }
+                }
                 match target {
+                    HitTarget::Resize(edge_mask) => {
+                        if let (Some(win), Some(seat)) = (&state.window, &state.seat) {
+                            let edge = match edge_mask {
+                                1 => xdg_toplevel::ResizeEdge::Top,
+                                2 => xdg_toplevel::ResizeEdge::Bottom,
+                                4 => xdg_toplevel::ResizeEdge::Left,
+                                5 => xdg_toplevel::ResizeEdge::TopLeft,
+                                6 => xdg_toplevel::ResizeEdge::BottomLeft,
+                                8 => xdg_toplevel::ResizeEdge::Right,
+                                9 => xdg_toplevel::ResizeEdge::TopRight,
+                                10 => xdg_toplevel::ResizeEdge::BottomRight,
+                                _ => xdg_toplevel::ResizeEdge::None,
+                            };
+                            win.toplevel.resize(seat, serial, edge);
+                        }
+                    }
                     HitTarget::DragTitle => {
                         if let (Some(win), Some(seat)) = (&state.window, &state.seat) {
                             win.toplevel._move(seat, serial);
@@ -700,14 +900,28 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for App {
                 }
                 match ev.name.as_str() {
                     "Escape" => {
-                        if !state.search.is_empty() {
+                        if state.search_focused && !state.search.is_empty() {
+                            state.search.clear();
+                            state.sync_from_core();
+                        } else if state.search_focused {
+                            state.search_focused = false;
+                            if let Some(ref mut win) = state.window {
+                                win.needs_redraw = true;
+                            }
+                        } else if !state.search.is_empty() {
                             state.search.clear();
                             state.sync_from_core();
                         } else {
                             state.pending_hide = true;
                         }
                     }
-                    "BackSpace" => {
+                    "slash" if !state.search_focused => {
+                        state.search_focused = true;
+                        if let Some(ref mut win) = state.window {
+                            win.needs_redraw = true;
+                        }
+                    }
+                    "BackSpace" if state.search_focused => {
                         state.search.pop();
                         state.sync_from_core();
                     }
@@ -716,7 +930,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for App {
                             state.reopen_index(0);
                         }
                     }
-                    _ => {
+                    _ if state.search_focused => {
                         if !ev.ctrl && !ev.alt && !ev.super_ && !ev.utf8.is_empty() {
                             let filtered: String = ev.utf8.chars().filter(|c| !c.is_control()).collect();
                             if !filtered.is_empty() {
@@ -725,6 +939,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for App {
                             }
                         }
                     }
+                    _ => {}
                 }
             }
             _ => {}
@@ -751,11 +966,12 @@ pub fn run_event_loop(core: Arc<Mutex<SharedCore>>, wakeup_r: OwnedFd) {
         pointer: None,
         keyboard: None,
         cursor: None,
+        last_pointer_serial: 0,
         xkb: Xkb::new(),
         window: None,
         fonts: None,
         search: String::new(),
-        search_focused: true,
+        search_focused: false,
         scroll_y: 0,
         recording_key: false,
         hover: HitTarget::None,

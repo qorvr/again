@@ -139,6 +139,7 @@ impl Palette {
 pub enum HitTarget {
     None,
     DragTitle,
+    Resize(u32),
     MinimizeBtn,
     CloseBtn,
     SearchBox,
@@ -216,25 +217,48 @@ pub fn max_scroll(height: i32, row_count: usize) -> i32 {
 pub fn hit_test(state: &RenderState<'_>, x: f64, y: f64) -> HitTarget {
     let w = state.width;
     let h = state.height;
+    let xi = x as i32;
+    let yi = y as i32;
+
+    // Window edge / corner resize hit zones (xdg_toplevel::ResizeEdge values)
+    let edge = 8;
+    let near_left = xi >= 0 && xi < edge + CARD_PAD;
+    let near_right = xi < w && xi >= w - edge - CARD_PAD;
+    let near_top = yi >= 0 && yi < edge + CARD_PAD;
+    let near_bottom = yi < h && yi >= h - edge - CARD_PAD;
+    let mut mask = 0u32;
+    if near_top {
+        mask |= 1; // Top
+    }
+    if near_bottom {
+        mask |= 2; // Bottom
+    }
+    if near_left {
+        mask |= 4; // Left
+    }
+    if near_right {
+        mask |= 8; // Right
+    }
+    // Keep top-right window buttons clickable before checking right/top edge resize
     let cx = CARD_PAD;
     let cy = CARD_PAD;
     let cw = w - 2 * CARD_PAD;
     let ch = h - 2 * CARD_PAD;
-    let xi = x as i32;
-    let yi = y as i32;
-    if xi < cx || xi >= cx + cw || yi < cy || yi >= cy + ch {
-        return HitTarget::None;
-    }
-
-    // Titlebar buttons
     let btn_y = cy + TITLEBAR_H / 2;
     let close_x = cx + cw - 12 - 11;
     let min_x = close_x - 22 - 6;
-    if dist_sq(x, y, close_x as f64, btn_y as f64) <= 13.0 * 13.0 {
+    if dist_sq(x, y, close_x as f64, btn_y as f64) <= 12.0 * 12.0 {
         return HitTarget::CloseBtn;
     }
-    if dist_sq(x, y, min_x as f64, btn_y as f64) <= 13.0 * 13.0 {
+    if dist_sq(x, y, min_x as f64, btn_y as f64) <= 12.0 * 12.0 {
         return HitTarget::MinimizeBtn;
+    }
+    if mask != 0 && (xi < cx + 2 || xi >= cx + cw - 2 || yi < cy + 2 || yi >= cy + ch - 2) {
+        return HitTarget::Resize(mask);
+    }
+
+    if xi < cx || xi >= cx + cw || yi < cy || yi >= cy + ch {
+        return HitTarget::None;
     }
     if yi < cy + TITLEBAR_H {
         return HitTarget::DragTitle;

@@ -1,32 +1,49 @@
 # Again
 
-Lightweight Linux desktop utility that remembers applications you've recently closed so you can reopen them with a global shortcut.
+Ever accidentally closed an app and wished you could press a shortcut to bring it right back?
 
-Built as a compiled native Linux client with **Tauri v2 (Rust)** and **React + TypeScript + Vite**, featuring a minimal dark floating popup with a pixel monitor mascot, inline search bar, and real-time closed-app tracking.
+**Again** is a tiny Linux desktop app that works like `Ctrl + Shift + T` in your browser — except for your entire desktop. It quietly remembers the apps you recently closed and pops up a clean little window whenever you need to reopen one.
 
-## Features
-- **Universal Closed-Program Catcher**
-  - Live `/proc` watcher tracking all running `.desktop` apps (deb, Snap, Flatpak, local) immediately without logout.
-  - Optional GNOME Shell extension (`extras/gnome-extension/again-watcher@pending.again`) for instant 0ms per-window close events on Wayland & Xwayland.
-  - X11 / Hyprland / Sway window watcher with deduplication.
-- **Minimal Dark Popup** — uniform `#1c1c1e` card, hovering pixel mascot, seamless inline search bar, flat text rows with soft hairline dividers, and plain **`Open`** actions.
-- **Real Desktop Icon Resolution** — resolves `.desktop` `Icon=` entries from system icon themes (with a default fallback icon when none is found).
-- **Stealth Background Mode** — no dock/taskbar or top-bar tray icon; toggle anytime with **`Ctrl+Shift+Y`** (`--toggle` Unix-socket IPC + GNOME custom keybinding sync) and press **`Esc`** to hide.
+## What It Does
 
-## Display Server Support
-- **X11** (`xprop` + `/proc`)
-- **Hyprland** (`hyprctl`)
-- **Sway** (`swaymsg`)
+- **Reopen closed apps in one click** — press **`Ctrl + Shift + Y`** from anywhere, pick the app you want, and hit **Open** (or press **Enter**).
+- **Super lightweight** — runs as a small native Linux app using only about **2 MB of memory** in the background, with zero browser engine behind it.
+- **Simple, clean popup** — numbered list of your recently closed apps with how long ago each one closed (`12s`, `3m`, `1h`), an inline search bar, and a **Light / Dark** toggle at the bottom.
+- **Change your shortcut anytime** — click **Key** at the bottom right, press your new key combo, and you're done.
+- **Stays out of your way** — starts silently in the background with no window popping up on login. It only shows up when you press your shortcut.
 
-## Development
+## Shortcuts & Controls
+
+| Action | Shortcut / Click |
+| --- | --- |
+| Show or hide Again | `Ctrl + Shift + Y` |
+| Search closed apps | Click **Search…** or press `/` |
+| Reopen the top result | `Enter` (or click **Open** / double-click a row) |
+| Close search or hide popup | `Esc` |
+| Change shortcut | Click **Key** in the bottom corner |
+| Switch theme | Click **Light** or **Dark** in the bottom corner |
+| Move or resize | Drag the top title bar or any edge/corner |
+
+## Instant Tracking on GNOME Wayland
+
+Most apps show up the instant you close them. A few GNOME apps (like **Files**, **Clocks**, and **Calculator**) keep running quietly for ~20 seconds after their window closes.
+
+If you want those to appear instantly too, copy the optional GNOME extension from `extras/gnome-extension/again-watcher@pending.again` into your GNOME extensions folder, log out and back in once, and turn it on:
+
 ```bash
-npm install
-npm run tauri dev
+gnome-extensions enable again-watcher@pending.again
 ```
 
-## Production Build
+## Build & Run
+
 ```bash
-npm run tauri build
+cd native
+cargo build --release
+./target/release/again-native
 ```
 
-Release binaries use `opt-level = "s"`, LTO, and symbol stripping for a compact footprint, with `.deb` and AppImage bundling configured.
+You can also pass `--hidden` to start it silently in the background, or `--toggle` to show/hide an already running window.
+
+## License
+
+Made by **pending**.

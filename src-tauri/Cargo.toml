@@ -2,7 +2,7 @@
 name = "again"
 version = "0.1.0"
 description = "Lightweight Linux desktop utility to reopen recently closed applications"
-authors = ["qorvr"]
+authors = ["pending"]
 edition = "2024"
 
 [lib]

@@ -1,5 +1,5 @@
 {
-  "uuid": "again-watcher@qorvr.again",
+  "uuid": "again-watcher@pending.again",
   "name": "Again Window Watcher",
   "description": "Reports opened and closed Wayland/X11 desktop windows to Again via its local socket.",
   "shell-version": ["45", "46", "47", "48", "49", "50"],

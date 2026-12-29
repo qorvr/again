@@ -7,7 +7,7 @@ Built as a compiled native Linux client with **Tauri v2 (Rust)** and **React + T
 ## Features
 - **Universal Closed-Program Catcher**
   - Live `/proc` watcher tracking all running `.desktop` apps (deb, Snap, Flatpak, local) immediately without logout.
-  - Optional GNOME Shell extension (`extras/gnome-extension/again-watcher@qorvr.again`) for instant 0ms per-window close events on Wayland & Xwayland.
+  - Optional GNOME Shell extension (`extras/gnome-extension/again-watcher@pending.again`) for instant 0ms per-window close events on Wayland & Xwayland.
   - X11 / Hyprland / Sway window watcher with deduplication.
 - **Minimal Dark Popup** — uniform `#1c1c1e` card, hovering pixel mascot, seamless inline search bar, flat text rows with soft hairline dividers, and plain **`Open`** actions.
 - **Real Desktop Icon Resolution** — resolves `.desktop` `Icon=` entries from system icon themes (with a default fallback icon when none is found).

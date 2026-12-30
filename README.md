@@ -103,4 +103,4 @@ This program will not transfer any information to other networked systems unless
 
 ## License
 
-Made by **pending**.
+Released under the [MIT License](LICENSE). Made by **pending**.

@@ -1,3 +1,5 @@
+#![cfg_attr(all(not(test), target_os = "windows"), windows_subsystem = "windows")]
+
 // Again (cross-platform native client)
 //
 // Runs as one tiny native app across Linux (Wayland + X11), Windows (8/8.1/10/11),

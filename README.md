@@ -78,6 +78,29 @@ You can also pass `--hidden` to start it silently in the background, or `--toggl
 - **Releases:** https://github.com/qorvr/again/releases
 - **Issues:** https://github.com/qorvr/again/issues
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+### What is signed
+
+- Only official Windows release binaries built automatically by our public GitHub Actions workflow are signed (`again-windows-x86_64.exe` and `again-windows-aarch64.exe`).
+- Unrelated third-party tools and local development builds are not covered by this certificate.
+
+### Build and release process
+
+1. All releases are built transparently on GitHub Actions directly from tagged commits in this repository.
+2. Every signing request is submitted automatically from the workflow and requires approval by a project approver in SignPath before the signature is applied.
+
+### Team roles
+
+- **Committers, Reviewers, and Approvers:** [@qorvr](https://github.com/qorvr)
+- Accounts with commit or signing-approval access are protected with two-factor authentication (2FA).
+
+### Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. All recently closed app history is stored locally on your machine.
+
 ## License
 
 Made by **pending**.
